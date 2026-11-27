@@ -1,0 +1,298 @@
+---
+title: "Day 2 morning: pathway enrichment"
+author: "Your name"
+date: "`r format(Sys.time(), '%d %B, %Y')`"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    df_print: paged
+  html_notebook: default
+  pdf_document: default
+  chunk_output_type: inline
+  code_folding: hide
+---
+<br/>
+<br/>
+
+# Instructions
+This document knits from top to bottom as it stands. A few places have been left for you to complete, marked **Your turn**: either a written interpretation of a result, or a line of code implementing a specific decision.
+
+# Load yesterday afternoon's progress
+```{r setup, message=FALSE, warning=FALSE}
+library(tmod)
+library(ggplot2)
+library(patchwork)
+library(edgeR)
+library(limma)
+library(tidyr)
+library(pheatmap)
+library(ComplexHeatmap)
+library(ggrepel)
+library(org.Hs.eg.db)
+library(enrichplot)
+library(clusterProfiler)
+
+# source our helper functions. These were kindly given to me
+# by Alex Garnham from the Walter and Eliza Hall Institute
+source("Code/GO_genes.R")
+source("Code/KEGG_genes.R")
+
+# set colours and theme for plots
+group_pal <- c("DF" = "#8E7CC3", "DHF" = "#F2777A")
+
+theme_cute <- theme_minimal(base_size = 13) +
+  theme(
+    panel.grid.minor = element_blank(),
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    plot.title = element_text(face = "bold", hjust = 0.5),
+    legend.title = element_blank(),
+    strip.text = element_text(face = "bold")
+  )
+theme_set(theme_cute)
+
+# set knitr and global options
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  message = FALSE,
+  warning = FALSE,
+  fig.width = 7,
+  fig.height = 4)
+
+options(scipen = 0)
+options(digits = 4)
+
+# load in data from yesterday
+load("../3-data/DE_results.RData")
+```
+
+# Overrepresentation analysis (ORA) with limma
+ORA works by testing a gene list (such as our list of DE genes) against pre-defined gene sets, which are in this case GO terms and KEGG pathways. ORA asks whether a pre-defined gene set contains more of our DE genes than expected by chance.
+
+`limma` has built-in functions for gene set testing directly from our fitted model. Within limma, `goana()` tests for enrichment of [Gene Ontology terms](https://geneontology.org/docs/ontology-documentation/), and `kegga()` tests for enrichment of [KEGG pathways](https://www.genome.jp/kegg/pathway.html). Both work straight off the `fit` object from yesterday's differential expression analysis. The default goana and kegga functions do not provide information on which genes are enriched within certain pathways, but luckily we have a helper function to assist with that. These helper functions (GO_genes and KEGG_genes) need an Entrez GeneID column, which we don't have in our annotation yet. Therefore, we will need to add these first:
+```{r}
+# Map Ensembl IDs to Entrez IDs via org.Hs.eg.db
+ens_stripped <- sub("[.].*", "", fit$genes$gene_id)
+fit$genes$EntrezID <- mapIds(org.Hs.eg.db, keys = ens_stripped, keytype = "ENSEMBL", column = "ENTREZID")
+tt$EntrezID <- fit$genes$EntrezID[match(tt$gene_id, fit$genes$gene_id)]
+```
+
+## GO enrichment
+`topGO()` needs to rank and select the top terms before we attach gene symbols to them - `GO_genes()` adds extra columns that confuse `topGO`'s sorting if it's run first, so always call `topGO()` first and annotate the result afterwards. We keep every term (`number = Inf`), since that gives us a `P.DHF` and `P.DF` column for every term, and we can subset to the top 20 in each direction afterwards rather than calling `topGO()` twice.
+
+**Your turn:** write the `goana()` call yourself, testing the `"DHFvsDF"` coefficient from `fit` with `geneid = fit$genes$EntrezID` and `species = "Hs"`. Then write the `topGO()` call that keeps every `"BP"` term (`number = Inf`). Check `?goana` and `?topGO` for the exact argument names.
+```{r, message=FALSE, eval = FALSE}
+# Your turn: write the goana() call
+go <-
+
+# Your turn: write the topGO() call (ontology = "BP", number = Inf)
+go <-
+go <- GO_genes(go, tt, species = "Hs", gene_id = "EntrezID")
+
+# Rename "up" and "down" columns to our clinical groups
+colnames(go)[colnames(go) == "P.Up"]   <- "P.DHF"
+colnames(go)[colnames(go) == "P.Down"] <- "P.DF"
+colnames(go)[colnames(go) == "UpGenes"]   <- "DHF_genes"
+colnames(go)[colnames(go) == "DownGenes"] <- "DF_genes"
+
+head(go, 10)
+```
+
+**Your turn:** show the top 20 significant GO terms enriched for DHF.
+```{r, eval = FALSE}
+# Your turn: order go by P.DHF and take the top 20
+
+```
+
+**Your turn:** show the top 20 significant GO terms enriched for DF.
+```{r, eval = FALSE}
+# Your turn: order go by P.DF and take the top 20
+
+```
+
+**Your turn (optional):** try changing `ontology = c("BP")` above to `c("CC")` or `c("MF")` instead (or leave all three in, the default). How does the kind of term that comes back change?
+
+> _(write your answer here)_
+
+### Barplots of top GO terms
+```{r, fig.height=5, fig.width=20, eval = FALSE}
+# take the top 10 terms by direction-specific p-value
+go_df  <- head(go[order(go$P.DF), ], 10)
+go_dhf <- head(go[order(go$P.DHF), ], 10)
+
+# fix term order so each plot shows them ranked, not alphabetical
+go_df$Term  <- factor(go_df$Term, levels = rev(go_df$Term))
+go_dhf$Term <- factor(go_dhf$Term, levels = rev(go_dhf$Term))
+
+# plot
+a <- ggplot(go_dhf, aes(x = Term, y = -log10(P.DHF))) +
+  geom_col(fill = group_pal[["DHF"]]) +
+  coord_flip() +
+  labs(title = "Enriched in DHF - top 10 GO terms", x = NULL, y = "-log10(p-value)") +
+    theme(axis.text = element_text(size = 14),
+        plot.title = element_text(size = 15))
+
+b <- ggplot(go_df, aes(x = Term, y = -log10(P.DF))) +
+  geom_col(fill = group_pal[["DF"]]) +
+  coord_flip() +
+  labs(title = "Enriched in DF - top 10 GO terms", x = NULL, y = "-log10(p-value)") +
+    theme(axis.text = element_text(size = 14),
+        plot.title = element_text(size = 15))
+
+a + b
+```
+
+## KEGG enrichment
+KEGG enrichment with the `kegga()` function is performed similarly to `goana()`.
+
+**Your turn:** write the equivalent `kegga()` and `topKEGG()` calls yourself, the same way you did for GO above (`coef = "DHFvsDF"`, `geneid = fit$genes$EntrezID`, `species = "Hs"`, `number = Inf`). Check `?kegga` and `?topKEGG` for the exact argument names.
+```{r, message=FALSE, eval = FALSE}
+# Your turn: write the kegga() call
+kegg <-
+
+# Your turn: write the topKEGG() call (number = Inf)
+kegg <-
+kegg <- KEGG_gene(kegg, tt, species = "Hs", gene_id = "EntrezID")
+
+# Rename "up" and "down" columns to our clinical groups
+colnames(kegg)[colnames(kegg) == "P.Up"]   <- "P.DHF"
+colnames(kegg)[colnames(kegg) == "P.Down"] <- "P.DF"
+colnames(kegg)[colnames(kegg) == "UpGenes"]   <- "DHF_genes"
+colnames(kegg)[colnames(kegg) == "DownGenes"] <- "DF_genes"
+
+head(kegg, 20)
+```
+
+**Your turn:** show the top 20 significant KEGG pathways enriched for DHF.
+```{r, eval = FALSE}
+# Your turn: order kegg by P.DHF and take the top 20
+
+```
+
+**Your turn:** show the top 20 significant KEGG pathways enriched for DF.
+```{r, eval = FALSE}
+# Your turn: order kegg by P.DF and take the top 20
+
+```
+
+### Barplots of top KEGG pathways
+```{r, fig.height=5, fig.width=20, eval = FALSE}
+# take the top 10 pathways by direction-specific p-value
+kegg_df  <- head(kegg[order(kegg$P.DF), ], 10)
+kegg_dhf <- head(kegg[order(kegg$P.DHF), ], 10)
+
+# fix pathway order so each plot shows them ranked, not alphabetical
+kegg_df$Pathway  <- factor(kegg_df$Pathway, levels = rev(kegg_df$Pathway))
+kegg_dhf$Pathway <- factor(kegg_dhf$Pathway, levels = rev(kegg_dhf$Pathway))
+
+# plot
+a <- ggplot(kegg_dhf, aes(x = Pathway, y = -log10(P.DHF))) +
+  geom_col(fill = group_pal[["DHF"]]) +
+  coord_flip() +
+  labs(title = "Enriched in DHF - top 10 KEGG pathways", x = NULL, y = "-log10(p-value)") +
+    theme(axis.text = element_text(size = 14),
+        plot.title = element_text(size = 15))
+
+b <- ggplot(kegg_df, aes(x = Pathway, y = -log10(P.DF))) +
+  geom_col(fill = group_pal[["DF"]]) +
+  coord_flip() +
+  labs(title = "Enriched in DF - top 10 KEGG pathways", x = NULL, y = "-log10(p-value)") +
+    theme(axis.text = element_text(size = 14),
+        plot.title = element_text(size = 15))
+
+a + b
+```
+**Your turn:** is every enriched KEGG pathway here biologically meaningful for this dataset? Pick one you're unsure about and check `DHF_genes`/`DF_genes` for it, what genes are actually driving it, and whether that changes your interpretation.
+
+> _(write your answer here)_
+
+***
+
+## Gene set enrichment analysis (GSEA) with clusterProfiler
+In contrast to ORA, which tests pre-defined gene sets against gene lists split into significant/not-significant, GSEA tests pre-defined gene sets against the full gene list directly (i.e. every row of `tt` tested in the DE analysis) ranked by evidence of differential expression. This allows GSEA to detect a gene set whose genes show a coordinated shift, even when none of them individually reach significance on their own.
+
+The `clusterProfiler` package runs the true GSEA algorithm published by [Subramanian et al. 2005](https://www.pnas.org/doi/10.1073/pnas.0506580102). GSEA ranks every gene by a chosen statistic (here, logFC) instead of applying a significance cutoff, then tests whether a gene set's members cluster near the top or bottom of that ranking. `gseGO()` tests GO terms and `gseKEGG()` tests KEGG pathways, both working directly off this ranked list.
+```{r}
+# build the ranked gene list GSEA needs: a named numeric vector of logFC,
+# named by Entrez ID, sorted from most positive (up in DHF) to most negative
+gene_list <- tt$logFC
+names(gene_list) <- tt$EntrezID
+gene_list <- gene_list[!is.na(names(gene_list)) & !duplicated(names(gene_list))]
+gene_list <- sort(gene_list, decreasing = TRUE)
+
+# run clusterProfiler against GO terms and KEGG pathways
+gse_go <- gseGO(geneList = gene_list, ont = "BP", OrgDb = org.Hs.eg.db,
+                 keyType = "ENTREZID", pvalueCutoff = 0.05, verbose = FALSE)
+head(gse_go@result[, c("Description", "NES", "p.adjust")], 15)
+
+gse_kegg <- gseKEGG(geneList = gene_list, organism = "hsa",
+                     pvalueCutoff = 0.05, verbose = FALSE)
+head(gse_kegg@result[, c("Description", "NES", "p.adjust")], 15)
+```
+**Your turn:** a positive NES means a gene set is enriched toward the top of `gene_list` (up in DHF); a negative NES means enriched toward the bottom (up in DF). Which direction does each of the top GO and KEGG terms above belong to?
+
+> _(write your answer here)_
+
+#### GO dot plots
+```{r, fig.height=7, fig.width=8}
+p <- dotplot(gse_go, showCategory = 10, split = ".sign", font.size = 8) + facet_grid(. ~ .sign)
+p$data$.sign <- factor(ifelse(p$data$.sign == "activated", "DHF", "DF"))
+p + facet_grid(. ~ .sign)
+```
+
+#### KEGG dot plots
+```{r, fig.height=7, fig.width=8}
+p <- dotplot(gse_kegg, showCategory = 10, split = ".sign", font.size = 8) + facet_grid(. ~ .sign)
+p$data$.sign <- factor(ifelse(p$data$.sign == "activated", "DHF", "DF"))
+p + facet_grid(. ~ .sign)
+```
+**Your turn:** compare these dot plots to the GO/KEGG barplots further up. Do they agree on what's enriched in DF and in DHF?
+
+> _(write your answer here)_
+
+## tmod
+Generic pathway databases such as GO and KEGG were not built with blood/immune transcriptomes in mind. The `tmod` package addresses this by testing for enrichment against curated *transcriptional modules*, which are sets of genes that were originally defined by coexpression analysis of large human whole blood/PBMC reference cohorts. The original PBMC modules (DC) derive from [Chaussabel et al. 2008](https://pmc.ncbi.nlm.nih.gov/articles/PMC2727981) (*Immunity*), and the LI modules from [Li et al. 2014](https://www.nature.com/articles/ni.2807) (*Nature Immunology*). Because these modules were derived specifically from blood/immune expression data, they tend to map more directly onto recognisable immunology compared with GO or KEGG, which makes `tmod` a good fit for identifying the immune biology in this dataset. The `tmodLimmaTest()` function runs the CERNO test by default, which like GSEA is a rank-based test, but it isn't the actual GSEA algorithm.
+```{r, fig.height=16, fig.width=8}
+# run tmod limma test
+res <- tmodLimmaTest(f = fit, genes = fit$genes$Symbol, sort.by = "msd", qval = 0.05)
+pie <- tmodLimmaDecideTests(f = fit, genes = fit$genes$Symbol, pval.thr = 0.05, lfc.thr = 0)
+p <- tmodPanelPlot(res, pie,
+                   pval.thr = 0.05,
+                   pie.colors = c("#8E7CC3", "grey80", "#F2777A"),
+                   text.cex = 0.8)
+```
+**Your turn:** which modules stand out as enriched in DHF, and which in DF? Does this fit what you'd expect from the biology of severe dengue (immune activation, vascular permeability, coagulation)?
+
+> _(write your answer here)_
+
+**Your turn:** `Neutrophils (DC.M5.15)` comes up strongly enriched, but this is a PBMC dataset, and PBMC isolation removes neutrophils. What would you do to check whether this result is genuine, before reporting it?
+
+> _(write your answer here)_
+
+***
+
+# Conclusion
+**Your turn:** pulling together everything from this morning (tmod, GO/KEGG ORA, GSEA), write a short biological conclusion in the form "DF = ..., DHF = ...". What's the single most consistent finding across every method, and what's the most dataset-specific or questionable one?
+
+> _(write your answer here)_
+
+***
+
+# Additional exercises
+## Option 1: collate your analyses into a workflowr report
+The [workflowr package](https://workflowr.github.io/workflowr/) builds a version-controlled, navigable website from a set of .Rmd files, so your analysis becomes a shareable report instead of a folder of disconnected scripts. Read the "Getting started" vignette, then initialise a workflowr project and add your three .Rmds from this workshop as separate linked pages. You should end up with a polished report linking all three analyses.
+
+## Option 2: bring your own data
+If you have your own counts matrix and sample metadata, this is a good time to try running today and yesterday's code against it instead of the dengue dataset. A few things to check before you start:
+
+- Does your counts matrix have genes as rows and samples as columns, matching your metadata table?
+- Do your sample IDs in the counts matrix and the metadata table actually match — and are they in the same order? (We deliberately didn't assume this for the dengue data this morning — don't assume it for your own data either.)
+- What's your comparison of interest, and does your metadata have a column encoding it cleanly as two or more groups?
+- Are there any known confounders (batch, sex, timepoint) you should check for in an MDS plot before committing to a model?
+
+***
+
+# Session information
+```{r}
+sessionInfo()
+```

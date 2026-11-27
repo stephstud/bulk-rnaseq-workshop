@@ -15,7 +15,14 @@ Please complete this setup **before** the workshop starts. If you run into any p
 
 If you already have R installed, check your version first by running `R.version.string` in the console, and update if it's older than 4.6.0.
 
-## 2. Install BiocManager
+## 2. Create an R project
+
+1. Open RStudio.
+2. File → New Project...
+3. Choose "New Directory" → "New Project"
+4. Give it a name (e.g. "bulk-rnaseq-workshop") and pick where to save it → click "Create Project"
+
+## 3. Install BiocManager
 
 Several of the packages used in this workshop come from Bioconductor rather than CRAN, so you'll need `BiocManager` to install them. Open RStudio and run:
 
@@ -23,7 +30,7 @@ Several of the packages used in this workshop come from Bioconductor rather than
 install.packages("BiocManager")
 ```
 
-## 3. Install the required packages
+## 4. Install the required packages
 
 Copy and run the following in the R console:
 
@@ -33,7 +40,7 @@ install.packages(c("ggplot2", "tidyr", "pheatmap", "patchwork", "ggrepel", "RCol
 BiocManager::install(c("edgeR", "limma", "rtracklayer", "Rsubread", "ComplexHeatmap", "Glimma", "clusterProfiler", "enrichplot", "org.Hs.eg.db"))
 ```
 
-## 4. Check your setup
+## 5. Check your setup
 
 Run the following and confirm every line completes without error:
 

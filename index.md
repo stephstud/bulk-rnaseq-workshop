@@ -129,6 +129,6 @@ Participants who wish to work with their own data on Day 2 should bring:
 
 - A gene-count matrix
 - A sample metadata table
-- A research question and the comparison they wish to investigate
+- A research question and the comparison you wish to investigate
 
 Participants without suitable data can continue using the workshop dataset.
