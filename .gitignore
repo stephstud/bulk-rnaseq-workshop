@@ -49,8 +49,10 @@ po/*~
 # RStudio Connect folder
 rsconnect/
 
+# Large reference annotation files
+*.gtf.gz
+
 # Not ready to publish yet
-/3-data/
 /1-lectures/*
 !/1-lectures/*.pdf
 /bulk-rnaseq-workshop.Rproj
