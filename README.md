@@ -4,6 +4,11 @@ Materials for *Introduction to Bulk RNA-seq Analysis*, a practical workshop at M
 
 **Workshop site:** https://stephstud.github.io/bulk-rnaseq-workshop/
 
+## Data
+- [counts.RData](https://stephstud.github.io/bulk-rnaseq-workshop/3-data/counts.RData)
+- [targets.csv](https://stephstud.github.io/bulk-rnaseq-workshop/3-data/targets.csv)
+- [annotation.Rdata](https://stephstud.github.io/bulk-rnaseq-workshop/3-data/annotation.Rdata)
+
 ## Contents
 **Day 1 morning**
 - [Lecture 1](https://stephstud.github.io/bulk-rnaseq-workshop/1-lectures/lecture1-intro.pdf)
