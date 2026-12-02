@@ -51,7 +51,8 @@ rsconnect/
 
 # Not ready to publish yet
 /3-data/
-/1-lectures/
+/1-lectures/*
+!/1-lectures/*.pdf
 /bulk-rnaseq-workshop.Rproj
 /Rplots.pdf
 /targets.csv

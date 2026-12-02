@@ -107,7 +107,9 @@ Lecture materials will be made available here.
 
 ## Practical materials
 
-Practical scripts, example datasets and supporting materials will be made available here.
+- **Day 1 morning:** [QC, filtering and normalisation](2-practicals/Day1_morning_QC_filtering_normalisation_student.html) ([solutions](2-practicals/Solutions/Day1_morning_QC_filtering_normalisation_solutions.html))
+- **Day 1 afternoon:** [Data visualisation, variation and differential expression](2-practicals/Day1_afternoon_DE_analysis_student.html) ([solutions](2-practicals/Solutions/Day1_afternoon_DE_analysis_solutions.html))
+- **Day 2 morning:** [Pathway enrichment](2-practicals/Day2_morning_pathway_enrichment_student.html) ([solutions](2-practicals/Solutions/Day2_morning_pathway_enrichment_solutions.html))
 
 ---
 
