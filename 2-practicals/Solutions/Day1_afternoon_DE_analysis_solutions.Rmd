@@ -447,7 +447,7 @@ glimmaVolcano(fit, dge = dge, coef = "DHFvsDF")
 # Save your progress
 Save the fit object and results table so tomorrow's pathway enrichment session can pick up straight from here.
 ```{r}
-save(fit, tt, de, file = "../../3-data/DE_results_solution.RData")
+save(v, fit, tt, de, file = "../../3-data/DE_results_solution.RData")
 ```
 
 ***

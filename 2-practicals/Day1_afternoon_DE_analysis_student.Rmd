@@ -507,7 +507,7 @@ Glimma turns the static MA and volcano plots into interactive HTML widgets built
 # Save your progress
 Save the fit object and results table so tomorrow's pathway enrichment session can pick up straight from here.
 ```{r, eval = FALSE}
-save(fit, tt, de, file = "../3-data/DE_results.RData")
+save(v, fit, tt, de, file = "../3-data/DE_results.RData")
 ```
 
 ***
