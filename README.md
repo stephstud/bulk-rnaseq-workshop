@@ -5,9 +5,15 @@ Materials for *Introduction to Bulk RNA-seq Analysis*, a practical workshop at M
 **Workshop site:** https://stephstud.github.io/bulk-rnaseq-workshop/
 
 ## Contents
-*Materials will be added closer to the workshop start date.*
-- `1-lectures/` — lecture slides ([Lecture 1: Intro to RNA-seq](https://stephstud.github.io/bulk-rnaseq-workshop/1-lectures/lecture1-intro.pdf), [Lecture 2: Data visualisation, variation and differential expression](https://stephstud.github.io/bulk-rnaseq-workshop/1-lectures/lecture2-DE-analysis.pdf))
-- `2-practicals/` — R Markdown practicals (QC & filtering, differential expression, pathway enrichment)
+**Day 1 morning**
+- [Lecture 1](https://stephstud.github.io/bulk-rnaseq-workshop/1-lectures/lecture1-intro.pdf)
+- [Practical 1](https://stephstud.github.io/bulk-rnaseq-workshop/2-practicals/Day1_morning_QC_filtering_normalisation_student.html)
+- [Solutions](https://stephstud.github.io/bulk-rnaseq-workshop/2-practicals/Solutions/Day1_morning_QC_filtering_normalisation_solutions.html)
+
+**Day 1 afternoon**
+- [Lecture 2](https://stephstud.github.io/bulk-rnaseq-workshop/1-lectures/lecture2-DE-analysis.pdf)
+- [Practical 2](https://stephstud.github.io/bulk-rnaseq-workshop/2-practicals/Day1_afternoon_DE_analysis_student.html)
+- [Solutions](https://stephstud.github.io/bulk-rnaseq-workshop/2-practicals/Solutions/Day1_afternoon_DE_analysis_solutions.html)
 
 ## Contact
 Stephanie Studniberg — stephanie.studniberg@monash.edu
