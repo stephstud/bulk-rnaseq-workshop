@@ -103,7 +103,9 @@ A student who has met the objectives of the course will be able to:
 
 ## Lecture materials
 
-Lecture materials will be made available here.
+- **Day 1 morning:** [Intro to RNA-seq](1-lectures/lecture1-intro.pdf)
+- **Day 1 afternoon:** Data visualisation, variation and differential expression (coming soon)
+- **Day 2 morning:** Pathway enrichment (coming soon)
 
 ## Practical materials
 
