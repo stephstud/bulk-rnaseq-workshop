@@ -6,7 +6,7 @@ Materials for *Introduction to Bulk RNA-seq Analysis*, a practical workshop at M
 
 ## Contents
 *Materials will be added closer to the workshop start date.*
-- `1-lectures/` — lecture slides
+- `1-lectures/` — lecture slides ([Lecture 1: Intro to RNA-seq](1-lectures/lecture1-intro.pdf))
 - `2-practicals/` — R Markdown practicals (QC & filtering, differential expression, pathway enrichment)
 
 ## Contact
