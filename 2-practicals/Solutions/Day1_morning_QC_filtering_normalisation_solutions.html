@@ -2751,8 +2751,9 @@ border-radius: 0px;
 
 <h1 class="title toc-ignore">Day 1 morning: QC, filtering and
 normalisation</h1>
+<h3 class="subtitle">Solutions</h3>
 <h4 class="author">Stephanie Studniberg</h4>
-<h4 class="date">27 November, 2026</h4>
+<h4 class="date">01 December, 2026</h4>
 
 </div>
 
@@ -2812,7 +2813,7 @@ from a raw counts matrix.</p>
 <div id="count-data" class="section level2">
 <h2>Count data</h2>
 <p><code>counts.RData</code> contains an object called
-<code>counts</code>, a list produced by
+<code>counts</code>, which is a list produced by
 <code>Rsubread::featureCounts()</code>. It has four elements: the raw
 counts matrix, a basic annotation data frame, the sample (BAM file)
 names, and alignment stats.</p>
@@ -2828,10 +2829,10 @@ semicolon-separated values are its exons collapsed together.</p>
 <li>Length: total summed exon length for that gene (the value actually
 used for things like FPKM)</li>
 </ul>
-<p>**counts<span class="math inline">\(counts**
-A matrix of raw read counts, one row per gene and one column per sample
-(as a BAM file). Rownames are the Ensembl gene IDs matching
-`counts\)</span>annotation$GeneID`; column names are the original BAM
+<p><strong><code>counts$counts</code></strong> A matrix of raw read
+counts, one row per gene and one column per sample (as a BAM file).
+Rownames are the Ensembl gene IDs matching
+<code>counts$annotation$GeneID</code>; column names are the original BAM
 filenames. Each value is the number of reads featureCounts assigned to
 that gene for that sample.</p>
 <ul>
@@ -2842,9 +2843,9 @@ counts$annotation</li>
 <p><strong>counts$stat</strong> A data frame summarising, per sample,
 how reads fell into each assignment category during the featureCounts
 run.</p>
-<ul>
-<li><em>Familiarise yourself with the counts object</em></li>
-</ul>
+<p><em>Familiarise yourself with the <code>counts</code> list using
+whatever functions you’d normally use to inspect an unfamiliar
+object.</em></p>
 <pre class="r"><code>load(&quot;../../3-data/counts.RData&quot;)
 
 # inspect the counts list
@@ -2890,11 +2891,9 @@ head(counts$annotation)</code></pre>
 <div id="metadata" class="section level2">
 <h2>Metadata</h2>
 <p><code>targets.csv</code> contains the fastq file names, cohort IDs,
-and sample metadata (disease severity, sex, fever day, serotype,
-etc).</p>
-<ul>
-<li><em>Familiarise yourself with the sample metadata</em></li>
-</ul>
+and sample metadata (disease severity, sex, fever day, serotype, etc).
+<em>Familiarise yourself with the <code>targets</code> data frame the
+same way you just did for <code>counts</code>.</em></p>
 <pre class="r"><code>targets &lt;- read.csv(&quot;../../3-data/targets.csv&quot;, stringsAsFactors = FALSE)
 
 # inspect the targets data frame
@@ -2915,11 +2914,11 @@ head(targets)</code></pre>
 <div id="match-counts-to-metadata" class="section level3">
 <h3>Match counts to metadata</h3>
 <p><strong>Important:</strong> the sample order in
-<code>targets.csv</code> may sometimes, but not always match the column
-order in <code>counts$counts</code>. It is good practice to check this
-and, if required, match them explicitly by sample ID. Otherwise, you may
-silently misassign samples and this will carry through to your
-downstream analysis.</p>
+<code>targets.csv</code> may sometimes be different to the column order
+in <code>counts$counts</code>. Therefore, it is good practice to always
+check this and, if required, match them explicitly by sample ID.
+Otherwise, you may silently misassign samples and this will carry
+through to your downstream analysis.</p>
 <pre class="r"><code># They are not in the same order
 colnames(counts$counts)
 ##  [1] &quot;JKT-21.BAM&quot; &quot;JKT-12.BAM&quot; &quot;JKT-13.BAM&quot; &quot;JKT-26.BAM&quot; &quot;JKT-27.BAM&quot;
@@ -2954,122 +2953,38 @@ stopifnot(colnames(counts$counts) == targets$CohortID)</code></pre>
 </div>
 <div id="add-gene-anotation" class="section level1">
 <h1>Add gene anotation</h1>
-<p>We don’t keep the featureCounts default <code>annotation</code> data
-frame for downstream work, because its <code>Chr</code>,
+<p>We don’t keep the featureCounts default <code>annotation</code>
+dataframe for downstream work, because its <code>Chr</code>,
 <code>Start</code>, <code>End</code>, and <code>Strand</code> columns
 pack one semicolon-separated value per exon rather than one value per
 gene, which makes it awkward to merge, sort, or join against anything
-else. Instead we build a neat gene-level annotation straight from the
-Gencode GTF, keeping only columns we’ll actually use (chromosome name,
-start/end, gene length, gene id, gene type, and gene symbol).</p>
-<p>Gene annotation release 50 (GRCh38.p14) was downloaded from <a href="https://www.gencodegenes.org/human/">gencode</a>.</p>
-<p>This confirms two things about the raw GTF import: because each row
-can describe a gene, transcript, or exon feature, columns that only
-apply at the transcript/exon level (<code>transcript_id</code>,
-<code>transcript_type</code>, <code>transcript_name</code>,
-<code>exon_number</code>, <code>exon_id</code>,
-<code>transcript_support_level</code>, <code>havana_transcript</code>,
-<code>hgnc_id</code>, <code>havana_gene</code>, <code>ont</code>,
-<code>protein_id</code>, <code>ccdsid</code>, <code>artif_dupl</code>)
-sit as <code>NA</code> on gene-level rows, along with <code>score</code>
-and <code>phase</code>, which GENCODE never populates at all; and
-<code>gene_type</code> already carries a biotype for each gene
-(e.g. <code>lncRNA</code>), which is why we keep that column rather than
-re-deriving it later.</p>
-<div id="inspect-the-gencode-annotation" class="section level2">
-<h2>Inspect the Gencode annotation</h2>
-<p>GTF = Gene Transfer Format: a plain-text file format for storing gene
-annotation. Each line describes one genomic feature (a gene, transcript,
-exon, etc.), with columns for its chromosome, start/end position,
-strand, and feature type, plus a final column of key-value attributes
-(<code>gene_id</code>, <code>gene_type</code>, <code>gene_name</code>,
-and so on).</p>
-<p>The GTF we import stacks several feature types together:
-<code>gene</code>, <code>transcript</code>, <code>exon</code>,
-<code>CDS</code>, <code>start_codon</code>, <code>stop_codon</code>,
-<code>UTR</code>, and a rare category called
-<code>Selenocysteine</code>, all in one table. Each gene also has a
-<code>gene_type</code> label describing what kind of gene it is, such as
-<code>protein_coding</code>, <code>lncRNA</code>, or <code>miRNA</code>,
-but this label is repeated on every transcript, exon, CDS, and UTR row
-that belongs to that gene. That’s why the raw counts for any one
-<code>gene_type</code> look much bigger than the actual number of genes,
-until we filter down to just the gene rows.</p>
-<pre class="r"><code># Load and inspect the gencode annotation dataframe. What do you notice?
+else. Instead we load a neat gene-level annotation built from the
+Gencode GTF (Gene Transfer Format), keeping only the columns we’ll
+actually use (chromosome name, start/end, gene length, gene id, gene
+type, and gene symbol). Gene annotation release 49 (GRCh38.p14) was
+downloaded from <a href="https://www.gencodegenes.org/human/">gencode</a> and matched to
+our counts ahead of time, so we can just load the finished
+<code>annotation</code> object here.</p>
+<p>Below is the code I used to build the annotation from the gencode
+GTF. However, because the GTF is large, I have downloaded it and
+generated the annotation dataframe for you.</p>
+<pre class="r"><code># load in gencode GTF
 gencode &lt;- as.data.frame(import(&quot;../../3-data/gencode.v49.primary_assembly.annotation.gtf.gz&quot;))
-class(gencode)
-## [1] &quot;data.frame&quot;
-dim(gencode)
-## [1] 7762316      27
-head(gencode)</code></pre>
-<div data-pagedtable="false">
-<script data-pagedtable-source type="application/json">
-{"columns":[{"label":[""],"name":["_rn_"],"type":[""],"align":["left"]},{"label":["seqnames"],"name":[1],"type":["fct"],"align":["left"]},{"label":["start"],"name":[2],"type":["int"],"align":["right"]},{"label":["end"],"name":[3],"type":["int"],"align":["right"]},{"label":["width"],"name":[4],"type":["int"],"align":["right"]},{"label":["strand"],"name":[5],"type":["fct"],"align":["left"]},{"label":["source"],"name":[6],"type":["fct"],"align":["left"]},{"label":["type"],"name":[7],"type":["fct"],"align":["left"]},{"label":["score"],"name":[8],"type":["dbl"],"align":["right"]},{"label":["phase"],"name":[9],"type":["int"],"align":["right"]},{"label":["gene_id"],"name":[10],"type":["chr"],"align":["left"]},{"label":["gene_type"],"name":[11],"type":["chr"],"align":["left"]},{"label":["gene_name"],"name":[12],"type":["chr"],"align":["left"]},{"label":["level"],"name":[13],"type":["chr"],"align":["left"]},{"label":["tag"],"name":[14],"type":["chr"],"align":["left"]},{"label":["transcript_id"],"name":[15],"type":["chr"],"align":["left"]},{"label":["transcript_type"],"name":[16],"type":["chr"],"align":["left"]},{"label":["transcript_name"],"name":[17],"type":["chr"],"align":["left"]},{"label":["exon_number"],"name":[18],"type":["chr"],"align":["left"]},{"label":["exon_id"],"name":[19],"type":["chr"],"align":["left"]},{"label":["transcript_support_level"],"name":[20],"type":["chr"],"align":["left"]},{"label":["havana_transcript"],"name":[21],"type":["chr"],"align":["left"]},{"label":["hgnc_id"],"name":[22],"type":["chr"],"align":["left"]},{"label":["havana_gene"],"name":[23],"type":["chr"],"align":["left"]},{"label":["ont"],"name":[24],"type":["chr"],"align":["left"]},{"label":["protein_id"],"name":[25],"type":["chr"],"align":["left"]},{"label":["ccdsid"],"name":[26],"type":["chr"],"align":["left"]},{"label":["artif_dupl"],"name":[27],"type":["chr"],"align":["left"]}],"data":[{"1":"chr1","2":"11121","3":"24894","4":"13774","5":"+","6":"HAVANA","7":"gene","8":"NA","9":"NA","10":"ENSG00000290825.2","11":"lncRNA","12":"DDX11L16","13":"2","14":"overlaps_pseudogene","15":"NA","16":"NA","17":"NA","18":"NA","19":"NA","20":"NA","21":"NA","22":"NA","23":"NA","24":"NA","25":"NA","26":"NA","27":"NA","_rn_":"1"},{"1":"chr1","2":"11121","3":"14413","4":"3293","5":"+","6":"HAVANA","7":"transcript","8":"NA","9":"NA","10":"ENSG00000290825.2","11":"lncRNA","12":"DDX11L16","13":"2","14":"TAGENE","15":"ENST00000832824.1","16":"lncRNA","17":"DDX11L16-260","18":"NA","19":"NA","20":"NA","21":"NA","22":"NA","23":"NA","24":"NA","25":"NA","26":"NA","27":"NA","_rn_":"2"},{"1":"chr1","2":"11121","3":"11211","4":"91","5":"+","6":"HAVANA","7":"exon","8":"NA","9":"NA","10":"ENSG00000290825.2","11":"lncRNA","12":"DDX11L16","13":"2","14":"TAGENE","15":"ENST00000832824.1","16":"lncRNA","17":"DDX11L16-260","18":"1","19":"ENSE00004248723.1","20":"NA","21":"NA","22":"NA","23":"NA","24":"NA","25":"NA","26":"NA","27":"NA","_rn_":"3"},{"1":"chr1","2":"12010","3":"12227","4":"218","5":"+","6":"HAVANA","7":"exon","8":"NA","9":"NA","10":"ENSG00000290825.2","11":"lncRNA","12":"DDX11L16","13":"2","14":"TAGENE","15":"ENST00000832824.1","16":"lncRNA","17":"DDX11L16-260","18":"2","19":"ENSE00004248735.1","20":"NA","21":"NA","22":"NA","23":"NA","24":"NA","25":"NA","26":"NA","27":"NA","_rn_":"4"},{"1":"chr1","2":"12613","3":"12721","4":"109","5":"+","6":"HAVANA","7":"exon","8":"NA","9":"NA","10":"ENSG00000290825.2","11":"lncRNA","12":"DDX11L16","13":"2","14":"TAGENE","15":"ENST00000832824.1","16":"lncRNA","17":"DDX11L16-260","18":"3","19":"ENSE00003582793.1","20":"NA","21":"NA","22":"NA","23":"NA","24":"NA","25":"NA","26":"NA","27":"NA","_rn_":"5"},{"1":"chr1","2":"13453","3":"14413","4":"961","5":"+","6":"HAVANA","7":"exon","8":"NA","9":"NA","10":"ENSG00000290825.2","11":"lncRNA","12":"DDX11L16","13":"2","14":"TAGENE","15":"ENST00000832824.1","16":"lncRNA","17":"DDX11L16-260","18":"4","19":"ENSE00004248730.1","20":"NA","21":"NA","22":"NA","23":"NA","24":"NA","25":"NA","26":"NA","27":"NA","_rn_":"6"}],"options":{"columns":{"min":{},"max":[10]},"rows":{"min":[10],"max":[10]},"pages":{}}}
-  </script>
-</div>
-<pre class="r"><code>
-# How many of these rows are actually genes, versus other feature types?
-table(gencode$type)
-## 
-##           gene     transcript           exon            CDS    start_codon 
-##          78899         509650        3683354        2283168         221201 
-##     stop_codon            UTR Selenocysteine 
-##         215166         770748            130
 
 # subset to gene only
 gencode &lt;- gencode[gencode$type == &quot;gene&quot;, ]
-nrow(gencode)
-## [1] 78899
-head(gencode)</code></pre>
-<div data-pagedtable="false">
-<script data-pagedtable-source type="application/json">
-{"columns":[{"label":[""],"name":["_rn_"],"type":[""],"align":["left"]},{"label":["seqnames"],"name":[1],"type":["fct"],"align":["left"]},{"label":["start"],"name":[2],"type":["int"],"align":["right"]},{"label":["end"],"name":[3],"type":["int"],"align":["right"]},{"label":["width"],"name":[4],"type":["int"],"align":["right"]},{"label":["strand"],"name":[5],"type":["fct"],"align":["left"]},{"label":["source"],"name":[6],"type":["fct"],"align":["left"]},{"label":["type"],"name":[7],"type":["fct"],"align":["left"]},{"label":["score"],"name":[8],"type":["dbl"],"align":["right"]},{"label":["phase"],"name":[9],"type":["int"],"align":["right"]},{"label":["gene_id"],"name":[10],"type":["chr"],"align":["left"]},{"label":["gene_type"],"name":[11],"type":["chr"],"align":["left"]},{"label":["gene_name"],"name":[12],"type":["chr"],"align":["left"]},{"label":["level"],"name":[13],"type":["chr"],"align":["left"]},{"label":["tag"],"name":[14],"type":["chr"],"align":["left"]},{"label":["transcript_id"],"name":[15],"type":["chr"],"align":["left"]},{"label":["transcript_type"],"name":[16],"type":["chr"],"align":["left"]},{"label":["transcript_name"],"name":[17],"type":["chr"],"align":["left"]},{"label":["exon_number"],"name":[18],"type":["chr"],"align":["left"]},{"label":["exon_id"],"name":[19],"type":["chr"],"align":["left"]},{"label":["transcript_support_level"],"name":[20],"type":["chr"],"align":["left"]},{"label":["havana_transcript"],"name":[21],"type":["chr"],"align":["left"]},{"label":["hgnc_id"],"name":[22],"type":["chr"],"align":["left"]},{"label":["havana_gene"],"name":[23],"type":["chr"],"align":["left"]},{"label":["ont"],"name":[24],"type":["chr"],"align":["left"]},{"label":["protein_id"],"name":[25],"type":["chr"],"align":["left"]},{"label":["ccdsid"],"name":[26],"type":["chr"],"align":["left"]},{"label":["artif_dupl"],"name":[27],"type":["chr"],"align":["left"]}],"data":[{"1":"chr1","2":"11121","3":"24894","4":"13774","5":"+","6":"HAVANA","7":"gene","8":"NA","9":"NA","10":"ENSG00000290825.2","11":"lncRNA","12":"DDX11L16","13":"2","14":"overlaps_pseudogene","15":"NA","16":"NA","17":"NA","18":"NA","19":"NA","20":"NA","21":"NA","22":"NA","23":"NA","24":"NA","25":"NA","26":"NA","27":"NA","_rn_":"1"},{"1":"chr1","2":"12010","3":"13670","4":"1661","5":"+","6":"HAVANA","7":"gene","8":"NA","9":"NA","10":"ENSG00000223972.6","11":"transcribed_unprocessed_pseudogene","12":"DDX11L1","13":"2","14":"NA","15":"NA","16":"NA","17":"NA","18":"NA","19":"NA","20":"NA","21":"NA","22":"HGNC:37102","23":"OTTHUMG00000000961.2","24":"NA","25":"NA","26":"NA","27":"NA","_rn_":"125"},{"1":"chr1","2":"14356","3":"30744","4":"16389","5":"-","6":"HAVANA","7":"gene","8":"NA","9":"NA","10":"ENSG00000310526.1","11":"lncRNA","12":"WASH7P","13":"2","14":"overlaps_pseudogene","15":"NA","16":"NA","17":"NA","18":"NA","19":"NA","20":"NA","21":"NA","22":"HGNC:38034","23":"NA","24":"NA","25":"NA","26":"NA","27":"NA","_rn_":"133"},{"1":"chr1","2":"14696","3":"24886","4":"10191","5":"-","6":"HAVANA","7":"gene","8":"NA","9":"NA","10":"ENSG00000227232.6","11":"transcribed_unprocessed_pseudogene","12":"WASH7P","13":"2","14":"overlapping_locus","15":"NA","16":"NA","17":"NA","18":"NA","19":"NA","20":"NA","21":"NA","22":"HGNC:38034","23":"OTTHUMG00000000958.1","24":"NA","25":"NA","26":"NA","27":"NA","_rn_":"2404"},{"1":"chr1","2":"17369","3":"17436","4":"68","5":"-","6":"ENSEMBL","7":"gene","8":"NA","9":"NA","10":"ENSG00000278267.1","11":"miRNA","12":"MIR6859-1","13":"3","14":"NA","15":"NA","16":"NA","17":"NA","18":"NA","19":"NA","20":"NA","21":"NA","22":"HGNC:50039","23":"NA","24":"NA","25":"NA","26":"NA","27":"NA","_rn_":"2416"},{"1":"chr1","2":"28589","3":"31109","4":"2521","5":"+","6":"HAVANA","7":"gene","8":"NA","9":"NA","10":"ENSG00000243485.6","11":"lncRNA","12":"MIR1302-2HG","13":"2","14":"ncRNA_host","15":"NA","16":"NA","17":"NA","18":"NA","19":"NA","20":"NA","21":"NA","22":"HGNC:52482","23":"OTTHUMG00000000959.2","24":"NA","25":"NA","26":"NA","27":"NA","_rn_":"2419"}],"options":{"columns":{"min":{},"max":[10]},"rows":{"min":[10],"max":[10]},"pages":{}}}
-  </script>
-</div>
-<p>Now that we have subsetted to genes only, the next step is to further
-tidy the data frame. We begin by dropping columns that are all NA and
-standardising the ENSEMBL gene ids by removing the number after the
-decimal point; (Ensembl gene IDs carry a version suffix after the dot
-(e.g. <code>ENSG00000000003.15</code>) that increments whenever Ensembl
-updates that gene’s model, even though the base ID
-(<code>ENSG00000000003</code>) still refers to the same gene. Sometimes,
-the <code>counts</code> object you receive and the latest Gencode
-annotation are built from different annotation releases, so the same
-gene can show up with different version numbers in each one, and
-matching on the full versioned ID would wrongly treat those as
-non-matches. Stripping the suffix down to the stable base ID before
-matching avoids that problem.)</p>
-<p>Ensembl gene annotations change between releases: as genome evidence
-improves, individual gene models can be merged, split, or retired
-entirely, so a gene ID that existed in an older annotation does not
-always carry over unchanged into a newer one. In the case of this
-analysis, because <code>counts</code> was originally quantified against
-an older annotation and the GTF file we downloaded from Gencode is a
-more recent release, some genes in <code>counts</code> will have no
-matching ID in this version and will come back as <code>NA</code> in
-<code>idx</code>. Rather than drop those genes from <code>counts</code>,
-which would throw away real expression data over an annotation issue, we
-will keep every gene and simply leave its Gencode-derived fields
-(<code>gene_type</code>, <code>Symbol</code>, and so on) as
-<code>NA</code> where no match exists.</p>
-<pre class="r"><code># there are some columns that are all NA.... drop them
+
+# there are some columns that are all NA.... drop them
 gencode &lt;- gencode[, colSums(is.na(gencode)) != nrow(gencode)]
-head(gencode)</code></pre>
-<div data-pagedtable="false">
-<script data-pagedtable-source type="application/json">
-{"columns":[{"label":[""],"name":["_rn_"],"type":[""],"align":["left"]},{"label":["seqnames"],"name":[1],"type":["fct"],"align":["left"]},{"label":["start"],"name":[2],"type":["int"],"align":["right"]},{"label":["end"],"name":[3],"type":["int"],"align":["right"]},{"label":["width"],"name":[4],"type":["int"],"align":["right"]},{"label":["strand"],"name":[5],"type":["fct"],"align":["left"]},{"label":["source"],"name":[6],"type":["fct"],"align":["left"]},{"label":["type"],"name":[7],"type":["fct"],"align":["left"]},{"label":["gene_id"],"name":[8],"type":["chr"],"align":["left"]},{"label":["gene_type"],"name":[9],"type":["chr"],"align":["left"]},{"label":["gene_name"],"name":[10],"type":["chr"],"align":["left"]},{"label":["level"],"name":[11],"type":["chr"],"align":["left"]},{"label":["tag"],"name":[12],"type":["chr"],"align":["left"]},{"label":["hgnc_id"],"name":[13],"type":["chr"],"align":["left"]},{"label":["havana_gene"],"name":[14],"type":["chr"],"align":["left"]},{"label":["artif_dupl"],"name":[15],"type":["chr"],"align":["left"]}],"data":[{"1":"chr1","2":"11121","3":"24894","4":"13774","5":"+","6":"HAVANA","7":"gene","8":"ENSG00000290825.2","9":"lncRNA","10":"DDX11L16","11":"2","12":"overlaps_pseudogene","13":"NA","14":"NA","15":"NA","_rn_":"1"},{"1":"chr1","2":"12010","3":"13670","4":"1661","5":"+","6":"HAVANA","7":"gene","8":"ENSG00000223972.6","9":"transcribed_unprocessed_pseudogene","10":"DDX11L1","11":"2","12":"NA","13":"HGNC:37102","14":"OTTHUMG00000000961.2","15":"NA","_rn_":"125"},{"1":"chr1","2":"14356","3":"30744","4":"16389","5":"-","6":"HAVANA","7":"gene","8":"ENSG00000310526.1","9":"lncRNA","10":"WASH7P","11":"2","12":"overlaps_pseudogene","13":"HGNC:38034","14":"NA","15":"NA","_rn_":"133"},{"1":"chr1","2":"14696","3":"24886","4":"10191","5":"-","6":"HAVANA","7":"gene","8":"ENSG00000227232.6","9":"transcribed_unprocessed_pseudogene","10":"WASH7P","11":"2","12":"overlapping_locus","13":"HGNC:38034","14":"OTTHUMG00000000958.1","15":"NA","_rn_":"2404"},{"1":"chr1","2":"17369","3":"17436","4":"68","5":"-","6":"ENSEMBL","7":"gene","8":"ENSG00000278267.1","9":"miRNA","10":"MIR6859-1","11":"3","12":"NA","13":"HGNC:50039","14":"NA","15":"NA","_rn_":"2416"},{"1":"chr1","2":"28589","3":"31109","4":"2521","5":"+","6":"HAVANA","7":"gene","8":"ENSG00000243485.6","9":"lncRNA","10":"MIR1302-2HG","11":"2","12":"ncRNA_host","13":"HGNC:52482","14":"OTTHUMG00000000959.2","15":"NA","_rn_":"2419"}],"options":{"columns":{"min":{},"max":[10]},"rows":{"min":[10],"max":[10]},"pages":{}}}
-  </script>
-</div>
-<pre class="r"><code>
+
 # standardise the ENSEMBL gene ids by removing the number after the decimal point
 gencode$ensembl_id &lt;- gsub(&quot;\\..*&quot;, &quot;&quot;, gencode$gene_id)
 counts_ids &lt;- rownames(counts$counts)
 counts_ids &lt;- gsub(&quot;\\..*&quot;, &quot;&quot;, counts_ids)
 
-# match
+# match counts to gencode
 idx &lt;- match(counts_ids, gencode$ensembl_id)
 sum(is.na(idx))  # genes with no equivalent in this Gencode release are left as NA, not dropped
-## [1] 1208
 anno &lt;- gencode[idx, ]
 
 # confirm the match worked for all genes that aren&#39;t NA
@@ -3079,50 +2994,7 @@ stopifnot(all(gencode$ensembl_id[idx[matched]] == counts_ids[matched]))
 # set row names for anno to match counts$counts
 rownames(anno) &lt;- rownames(counts$counts)
 
-# inspect the cleaned annotation dataframme
-head(counts$counts)
-##                    JKT-21 JKT-12 JKT-13 JKT-26 JKT-27 JKT-20 JKT-22 JKT-30
-## ENSG00000000003.15      9     25      5      3      3     14     20      7
-## ENSG00000000005.6       0      0      0      0      0      0      0      0
-## ENSG00000000419.14   1433   2108    897   1294   1013   1537   1174    900
-## ENSG00000000457.14    622    208    175    319    204    657    368    653
-## ENSG00000000460.17    375    153    316    357    222    282    251    140
-## ENSG00000000938.13   9969  26051   5057  15104   9143  18563  15001  17990
-##                    JKT-33 JKT-31 JKT-32
-## ENSG00000000003.15      9     26      6
-## ENSG00000000005.6       0      0      0
-## ENSG00000000419.14    680    624   1541
-## ENSG00000000457.14    438    492    526
-## ENSG00000000460.17    134    120    310
-## ENSG00000000938.13  10520   8277   6420
-head(anno)</code></pre>
-<div data-pagedtable="false">
-<script data-pagedtable-source type="application/json">
-{"columns":[{"label":[""],"name":["_rn_"],"type":[""],"align":["left"]},{"label":["seqnames"],"name":[1],"type":["fct"],"align":["left"]},{"label":["start"],"name":[2],"type":["int"],"align":["right"]},{"label":["end"],"name":[3],"type":["int"],"align":["right"]},{"label":["width"],"name":[4],"type":["int"],"align":["right"]},{"label":["strand"],"name":[5],"type":["fct"],"align":["left"]},{"label":["source"],"name":[6],"type":["fct"],"align":["left"]},{"label":["type"],"name":[7],"type":["fct"],"align":["left"]},{"label":["gene_id"],"name":[8],"type":["chr"],"align":["left"]},{"label":["gene_type"],"name":[9],"type":["chr"],"align":["left"]},{"label":["gene_name"],"name":[10],"type":["chr"],"align":["left"]},{"label":["level"],"name":[11],"type":["chr"],"align":["left"]},{"label":["tag"],"name":[12],"type":["chr"],"align":["left"]},{"label":["hgnc_id"],"name":[13],"type":["chr"],"align":["left"]},{"label":["havana_gene"],"name":[14],"type":["chr"],"align":["left"]},{"label":["artif_dupl"],"name":[15],"type":["chr"],"align":["left"]},{"label":["ensembl_id"],"name":[16],"type":["chr"],"align":["left"]}],"data":[{"1":"chrX","2":"100627108","3":"100639991","4":"12884","5":"-","6":"HAVANA","7":"gene","8":"ENSG00000000003.17","9":"protein_coding","10":"TSPAN6","11":"2","12":"NA","13":"HGNC:11858","14":"OTTHUMG00000022002.2","15":"NA","16":"ENSG00000000003","_rn_":"ENSG00000000003.15"},{"1":"chrX","2":"100584936","3":"100599885","4":"14950","5":"+","6":"HAVANA","7":"gene","8":"ENSG00000000005.6","9":"protein_coding","10":"TNMD","11":"2","12":"NA","13":"HGNC:17757","14":"OTTHUMG00000022001.2","15":"NA","16":"ENSG00000000005","_rn_":"ENSG00000000005.6"},{"1":"chr20","2":"50934852","3":"50959140","4":"24289","5":"-","6":"HAVANA","7":"gene","8":"ENSG00000000419.15","9":"protein_coding","10":"DPM1","11":"2","12":"NA","13":"HGNC:3005","14":"OTTHUMG00000032742.2","15":"NA","16":"ENSG00000000419","_rn_":"ENSG00000000419.14"},{"1":"chr1","2":"169846981","3":"169894267","4":"47287","5":"-","6":"HAVANA","7":"gene","8":"ENSG00000000457.15","9":"protein_coding","10":"SCYL3","11":"2","12":"NA","13":"HGNC:19285","14":"OTTHUMG00000035941.6","15":"NA","16":"ENSG00000000457","_rn_":"ENSG00000000457.14"},{"1":"chr1","2":"169662007","3":"169855456","4":"193450","5":"+","6":"HAVANA","7":"gene","8":"ENSG00000000460.18","9":"protein_coding","10":"FIRRM","11":"2","12":"NA","13":"HGNC:25565","14":"OTTHUMG00000035821.9","15":"NA","16":"ENSG00000000460","_rn_":"ENSG00000000460.17"},{"1":"chr1","2":"27612064","3":"27635565","4":"23502","5":"-","6":"HAVANA","7":"gene","8":"ENSG00000000938.14","9":"protein_coding","10":"FGR","11":"2","12":"NA","13":"HGNC:3697","14":"OTTHUMG00000003516.3","15":"NA","16":"ENSG00000000938","_rn_":"ENSG00000000938.13"}],"options":{"columns":{"min":{},"max":[10]},"rows":{"min":[10],"max":[10]},"pages":{}}}
-  </script>
-</div>
-<p>Now that we’ve cleaned up the annotation dataframe and matched it to
-our raw counts annotation, we want to add gene length because common
-ways of summarising expression, like FPKM or RPKM, divide a gene’s read
-count by how much of that gene has procuded a read, not just by library
-size. featureCounts already calculated this as the sum of each gene’s
-exon lengths, which is the length that matters for this kind of
-normalisation, rather than the gene’s full genomic span from Gencode
-(which would include introns). That’s why we pull the length straight
-from <code>counts$annotation$Length</code> instead of recalculating it
-from the Gencode coordinates. While we already have also want to add the
-gene symbols from the Gencode annotation as they are more up to
-date.</p>
-<p>The final check confirms that <code>annotation</code> and
-<code>counts$counts</code> have exactly the same gene IDs, in exactly
-the same order, row for row. <code>identical()</code> checks both the
-values and their order, not just that the same set of genes is present,
-so if this passes you know <code>annotation</code> describes the same
-gene as <code>counts$counts</code> on every row. That is what guarantees
-the two can be safely attached together later, for example in a DGEList,
-without silently mismatching gene metadata to the wrong expression
-values.</p>
-<pre class="r"><code># add gene length
+# add gene length
 anno$length &lt;- counts$annotation$Length
 
 # select columns by name
@@ -3141,8 +3013,14 @@ names(annotation)[names(annotation) == &quot;seqnames&quot;] &lt;- &quot;Chromos
 
 # final check
 stopifnot(identical(rownames(annotation), rownames(counts$counts)))</code></pre>
+<p>Load and inspect the annotation datafram built from the code
+above.</p>
+<pre class="r"><code># load the pre-built gene-level annotation
+load(&quot;../../3-data/annotation.RData&quot;)
+
+# inspect
+</code></pre>
 <hr />
-</div>
 </div>
 <div id="build-the-dgelist" class="section level1">
 <h1>Build the DGEList</h1>
@@ -3366,10 +3244,8 @@ checking whether library size tracks technical factors like
 <code>RNAIsoBatch</code> or <code>LibraryPrepYear</code> rather than
 just the biological groups (<code>DF</code> versus <code>DHF</code>), as
 this would indicate a batch effect.</p>
-<ul>
-<li><em>What do you notice about the library sizes? What do you think
-the next step might be?</em></li>
-</ul>
+<p><strong>What do you notice about the library sizes? What do you think
+the next step might be?</strong></p>
 <pre class="r"><code># create a data frame of library sie (total assigned reads per sample)
 libdf &lt;- data.frame(Sample = factor(colnames(dge), levels = colnames(dge)),
                     LibSize = dge$samples$lib.size,
@@ -3461,8 +3337,8 @@ distinct transcriptional state can produce a distribution that looks
 different to the rest</li>
 </ul>
 <p>If a sample looks off here but was fine in the earlier
-assignment-proportion and library-size checks, that points more toward
-something shape-related (degradation, complexity) than a straightforward
+assignment-proportion and library-size checks, that points more toward a
+distributional issue (degradation, complexity) than a straightforward
 depth or mapping problem.</p>
 <pre class="r"><code># reshape the power-transformed counts matrix into long format, one row per gene per sample
 counts_long &lt;- pivot_longer(as.data.frame(dge$counts^0.2),
@@ -3810,10 +3686,8 @@ composition by comparing the distribution of log fold changes between
 each sample and a reference, trimming the most extreme values, and
 calculating a scaling factor from what remains, so that differences in
 RNA composition don’t get mistaken for differences in expression.</p>
-<ul>
-<li><em>Look at the library sizes and normalisation factors. What does
-this tell you?</em></li>
-</ul>
+<p><strong>Look at the library sizes and normalisation factors. What
+does this tell you?</strong></p>
 <pre class="r"><code>dge &lt;- normLibSizes(dge, method = &quot;TMM&quot;)
 dge$samples[, 2:3][order(dge$samples$lib.size, decreasing = TRUE), ]
 ##            lib.size norm.factors
@@ -3920,13 +3794,13 @@ pick up directly from here this afternoon.</p>
 ## LAPACK: /Library/Frameworks/R.framework/Versions/4.6/Resources/lib/libRlapack.dylib;  LAPACK version 3.12.1
 ## 
 ## locale:
-## [1] en_AU/en_AU/en_AU/C/en_AU/en_AU
+## [1] en_US.UTF-8/en_US.UTF-8/en_US.UTF-8/C/en_US.UTF-8/en_US.UTF-8
 ## 
-## time zone: Australia/Melbourne
+## time zone: Asia/Kuala_Lumpur
 ## tzcode source: internal
 ## 
 ## attached base packages:
-## [1] grid      stats4    stats     graphics  grDevices datasets  utils    
+## [1] grid      stats4    stats     graphics  grDevices utils     datasets 
 ## [8] methods   base     
 ## 
 ## other attached packages:
@@ -3956,23 +3830,23 @@ pick up directly from here this afternoon.</p>
 ## [33] iterators_1.0.14            SummarizedExperiment_1.42.0
 ## [35] cli_3.6.6                   rmarkdown_2.32             
 ## [37] crayon_1.5.3                otel_0.3.0                 
-## [39] httr_1.4.9                  rjson_0.2.23               
-## [41] cachem_1.1.0                parallel_4.6.0             
-## [43] XVector_0.52.0              restfulr_0.0.17            
-## [45] matrixStats_1.5.0           vctrs_0.7.3                
-## [47] Matrix_1.7-5                jsonlite_2.0.0             
-## [49] GetoptLong_1.1.1            clue_0.3-68                
-## [51] locfit_1.5-9.12             foreach_1.5.2              
-## [53] jquerylib_0.1.4             glue_1.8.1                 
-## [55] codetools_0.2-20            gtable_0.3.6               
-## [57] shape_1.4.6.1               BiocIO_1.22.0              
-## [59] tibble_3.3.1                pillar_1.11.1              
-## [61] htmltools_0.5.9             circlize_0.4.18            
-## [63] R6_2.6.1                    doParallel_1.0.17          
-## [65] evaluate_1.0.5              lattice_0.22-9             
-## [67] Biobase_2.72.0              png_0.1-9                  
-## [69] Rsamtools_2.28.0            cigarillo_1.2.1            
-## [71] renv_1.3.1                  bslib_0.12.0               
+## [39] rstudioapi_0.19.0           httr_1.4.9                 
+## [41] rjson_0.2.23                cachem_1.1.0               
+## [43] parallel_4.6.0              XVector_0.52.0             
+## [45] restfulr_0.0.17             matrixStats_1.5.0          
+## [47] vctrs_0.7.3                 Matrix_1.7-5               
+## [49] jsonlite_2.0.0              GetoptLong_1.1.1           
+## [51] clue_0.3-68                 locfit_1.5-9.12            
+## [53] foreach_1.5.2               jquerylib_0.1.4            
+## [55] glue_1.8.1                  codetools_0.2-20           
+## [57] gtable_0.3.6                shape_1.4.6.1              
+## [59] BiocIO_1.22.0               tibble_3.3.1               
+## [61] pillar_1.11.1               htmltools_0.5.9            
+## [63] circlize_0.4.18             R6_2.6.1                   
+## [65] doParallel_1.0.17           evaluate_1.0.5             
+## [67] lattice_0.22-9              Biobase_2.72.0             
+## [69] png_0.1-9                   Rsamtools_2.28.0           
+## [71] cigarillo_1.2.1             bslib_0.12.0               
 ## [73] SparseArray_1.12.3          xfun_0.62                  
 ## [75] MatrixGenerics_1.24.0       pkgconfig_2.0.3            
 ## [77] GlobalOptions_0.1.4</code></pre>

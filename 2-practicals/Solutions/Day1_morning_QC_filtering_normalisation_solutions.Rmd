@@ -1,5 +1,6 @@
 ---
 title: "Day 1 morning: QC, filtering and normalisation"
+subtitle: "Solutions"
 author: "Stephanie Studniberg"
 date: "`r format(Sys.time(), '%d %B, %Y')`"
 output:
@@ -58,7 +59,7 @@ This workshop uses a [published bulk RNA-seq dataset](https://link.springer.com/
 
 # Load data
 ## Count data
-`counts.RData` contains an object called `counts`, a list produced by `Rsubread::featureCounts()`. It has four elements: the raw counts matrix, a basic annotation data frame, the sample (BAM file) names, and alignment stats.
+`counts.RData` contains an object called `counts`, which is a list produced by `Rsubread::featureCounts()`. It has four elements: the raw counts matrix, a basic annotation data frame, the sample (BAM file) names, and alignment stats.
 
 **counts$annotation**
 This is the per-gene feature table from featureCounts, where each row is one gene and the semicolon-separated values are its exons collapsed together.
@@ -69,7 +70,7 @@ This is the per-gene feature table from featureCounts, where each row is one gen
 - Strand: +/-, one per exon
 - Length: total summed exon length for that gene (the value actually used for things like FPKM)
 
-**counts$counts**
+**`counts$counts`**
 A matrix of raw read counts, one row per gene and one column per sample (as a BAM file). Rownames are the Ensembl gene IDs matching `counts$annotation$GeneID`; column names are the original BAM filenames. Each value is the number of reads featureCounts assigned to that gene for that sample.
 
 - GeneID: row name, same gene ID set and order as counts$annotation
@@ -78,7 +79,7 @@ A matrix of raw read counts, one row per gene and one column per sample (as a BA
 **counts$stat**
 A data frame summarising, per sample, how reads fell into each assignment category during the featureCounts run.
 
-- *Familiarise yourself with the counts object*
+*Familiarise yourself with the `counts` list using whatever functions you'd normally use to inspect an unfamiliar object.*
 ```{r, message=FALSE}
 load("../../3-data/counts.RData")
 
@@ -91,9 +92,7 @@ head(counts$annotation)
 ```
 
 ## Metadata
-`targets.csv` contains the fastq file names, cohort IDs, and sample metadata (disease severity, sex, fever day, serotype, etc).
-
-- *Familiarise yourself with the sample metadata*
+`targets.csv` contains the fastq file names, cohort IDs, and sample metadata (disease severity, sex, fever day, serotype, etc). *Familiarise yourself with the `targets` data frame the same way you just did for `counts`.*
 ```{r}
 targets <- read.csv("../../3-data/targets.csv", stringsAsFactors = FALSE)
 
@@ -105,7 +104,7 @@ head(targets)
 ```
 
 ### Match counts to metadata
-**Important:** the sample order in `targets.csv` may sometimes, but not always match the column order in `counts$counts`. It is good practice to check this and, if required, match them explicitly by sample ID. Otherwise, you may silently misassign samples and this will carry through to your downstream analysis.
+**Important:** the sample order in `targets.csv` may sometimes be different to the column order in `counts$counts`. Therefore, it is good practice to always check this and, if required, match them explicitly by sample ID. Otherwise, you may silently misassign samples and this will carry through to your downstream analysis.
 ```{r}
 # They are not in the same order
 colnames(counts$counts)
@@ -130,46 +129,25 @@ stopifnot(colnames(counts$counts) == targets$CohortID)
 ***
 
 # Add gene anotation
-We don't keep the featureCounts default `annotation` data frame for downstream work, because its `Chr`, `Start`, `End`, and `Strand` columns pack one semicolon-separated value per exon rather than one value per gene, which makes it awkward to merge, sort, or join against anything else. Instead we build a neat gene-level annotation straight from the Gencode GTF, keeping only `r ncol(annotation)` columns we'll actually use (chromosome name, start/end, gene length, gene id, gene type, and gene symbol).
+We don't keep the featureCounts default `annotation` dataframe for downstream work, because its `Chr`, `Start`, `End`, and `Strand` columns pack one semicolon-separated value per exon rather than one value per gene, which makes it awkward to merge, sort, or join against anything else. Instead we load a neat gene-level annotation built from the Gencode GTF (Gene Transfer Format), keeping only the columns we'll actually use (chromosome name, start/end, gene length, gene id, gene type, and gene symbol). Gene annotation release 49 (GRCh38.p14) was downloaded from [gencode](https://www.gencodegenes.org/human/) and matched to our counts ahead of time, so we can just load the finished `annotation` object here.
 
-Gene annotation release 50 (GRCh38.p14) was downloaded from [gencode](https://www.gencodegenes.org/human/).
-
-This confirms two things about the raw GTF import: because each row can describe a gene, transcript, or exon feature, columns that only apply at the transcript/exon level (`transcript_id`, `transcript_type`, `transcript_name`, `exon_number`, `exon_id`, `transcript_support_level`, `havana_transcript`, `hgnc_id`, `havana_gene`, `ont`, `protein_id`, `ccdsid`, `artif_dupl`) sit as `NA` on gene-level rows, along with `score` and `phase`, which GENCODE never populates at all; and `gene_type` already carries a biotype for each gene (e.g. `lncRNA`), which is why we keep that column rather than re-deriving it later.
-
-## Inspect the Gencode annotation
-GTF = Gene Transfer Format: a plain-text file format for storing gene annotation. Each line describes one genomic feature (a gene, transcript, exon, etc.), with columns for its chromosome, start/end position, strand, and feature type, plus a final column of key-value attributes (`gene_id`, `gene_type`, `gene_name`, and so on).
-
-The GTF we import stacks several feature types together: `gene`, `transcript`, `exon`, `CDS`, `start_codon`, `stop_codon`, `UTR`, and a rare category called `Selenocysteine`, all in one table. Each gene also has a `gene_type` label describing what kind of gene it is, such as `protein_coding`, `lncRNA`, or `miRNA`, but this label is repeated on every transcript, exon, CDS, and UTR row that belongs to that gene. That's why the raw counts for any one `gene_type` look much bigger than the actual number of genes, until we filter down to just the gene rows.
-```{r}
-# Load and inspect the gencode annotation dataframe. What do you notice?
+Below is the code I used to build the annotation from the gencode GTF. However, because the GTF is large, I have downloaded it and generated the annotation dataframe for you.
+```{r, eval = FALSE}
+# load in gencode GTF
 gencode <- as.data.frame(import("../../3-data/gencode.v49.primary_assembly.annotation.gtf.gz"))
-class(gencode)
-dim(gencode)
-head(gencode)
-
-# How many of these rows are actually genes, versus other feature types?
-table(gencode$type)
 
 # subset to gene only
 gencode <- gencode[gencode$type == "gene", ]
-nrow(gencode)
-head(gencode)
-```
 
-Now that we have subsetted to genes only, the next step is to further tidy the data frame. We begin by dropping columns that are all NA and standardising the ENSEMBL gene ids by removing the number after the decimal point; (Ensembl gene IDs carry a version suffix after the dot (e.g. `ENSG00000000003.15`) that increments whenever Ensembl updates that gene's model, even though the base ID (`ENSG00000000003`) still refers to the same gene. Sometimes, the `counts` object you receive and the latest Gencode annotation are built from different annotation releases, so the same gene can show up with different version numbers in each one, and matching on the full versioned ID would wrongly treat those as non-matches. Stripping the suffix down to the stable base ID before matching avoids that problem.)
-
-Ensembl gene annotations change between releases: as genome evidence improves, individual gene models can be merged, split, or retired entirely, so a gene ID that existed in an older annotation does not always carry over unchanged into a newer one. In the case of this analysis, because `counts` was originally quantified against an older annotation and the GTF file we downloaded from Gencode is a more recent release, some genes in `counts` will have no matching ID in this version and will come back as `NA` in `idx`. Rather than drop those genes from `counts`, which would throw away real expression data over an annotation issue, we will keep every gene and simply leave its Gencode-derived fields (`gene_type`, `Symbol`, and so on) as `NA` where no match exists.
-```{r}
 # there are some columns that are all NA.... drop them
 gencode <- gencode[, colSums(is.na(gencode)) != nrow(gencode)]
-head(gencode)
 
 # standardise the ENSEMBL gene ids by removing the number after the decimal point
 gencode$ensembl_id <- gsub("\\..*", "", gencode$gene_id)
 counts_ids <- rownames(counts$counts)
 counts_ids <- gsub("\\..*", "", counts_ids)
 
-# match
+# match counts to gencode
 idx <- match(counts_ids, gencode$ensembl_id)
 sum(is.na(idx))  # genes with no equivalent in this Gencode release are left as NA, not dropped
 anno <- gencode[idx, ]
@@ -181,15 +159,6 @@ stopifnot(all(gencode$ensembl_id[idx[matched]] == counts_ids[matched]))
 # set row names for anno to match counts$counts
 rownames(anno) <- rownames(counts$counts)
 
-# inspect the cleaned annotation dataframme
-head(counts$counts)
-head(anno)
-```
-
-Now that we've cleaned up the annotation dataframe and matched it to our raw counts annotation, we want to add gene length because common ways of summarising expression, like FPKM or RPKM, divide a gene's read count by how much of that gene has procuded a read, not just by library size. featureCounts already calculated this as the sum of each gene's exon lengths, which is the length that matters for this kind of normalisation, rather than the gene's full genomic span from Gencode (which would include introns). That's why we pull the length straight from `counts$annotation$Length` instead of recalculating it from the Gencode coordinates. While we already have  also want to add the gene symbols from the Gencode annotation as they are more up to date.
-
-The final check confirms that `annotation` and `counts$counts` have exactly the same gene IDs, in exactly the same order, row for row. `identical()` checks both the values and their order, not just that the same set of genes is present, so if this passes you know `annotation` describes the same gene as `counts$counts` on every row. That is what guarantees the two can be safely attached together later, for example in a DGEList, without silently mismatching gene metadata to the wrong expression values.
-```{r}
 # add gene length
 anno$length <- counts$annotation$Length
 
@@ -209,6 +178,15 @@ names(annotation)[names(annotation) == "seqnames"] <- "Chromosome"
 
 # final check
 stopifnot(identical(rownames(annotation), rownames(counts$counts)))
+```
+
+Load and inspect the annotation datafram built from the code above.
+```{r}
+# load the pre-built gene-level annotation
+load("../../3-data/annotation.RData")
+
+# inspect
+
 ```
 
 ***
@@ -305,7 +283,7 @@ Across all samples, the overall pattern looks very similar: most reads are succe
 ## Raw library size
 Library size is the total number of reads assigned to genes in a sample, and it commonly varies between samples just from incidental pooling depth, not biology. This matters because a gene can look more highly expressed in one sample purely because that sample has a bigger library overall, so checking library sizes lets us flag any sample that looks unusually low before it skews later comparisons. It's also worth checking whether library size tracks technical factors like `RNAIsoBatch` or `LibraryPrepYear` rather than just the biological groups (`DF` versus `DHF`), as this would indicate a batch effect. 
 
-- *What do you notice about the library sizes? What do you think the next step might be?*
+**What do you notice about the library sizes? What do you think the next step might be?**
 ```{r, fig.align="center"}
 # create a data frame of library sie (total assigned reads per sample)
 libdf <- data.frame(Sample = factor(colnames(dge), levels = colnames(dge)),
@@ -358,7 +336,7 @@ A few common causes:
 - **Contamination:** leftover genomic DNA or failed rRNA depletion changes what's actually being counted, not just how much
 - **Biology:** less common, but a sample with a genuinely distinct transcriptional state can produce a distribution that looks different to the rest
 
-If a sample looks off here but was fine in the earlier assignment-proportion and library-size checks, that points more toward something shape-related (degradation, complexity) than a straightforward depth or mapping problem.
+If a sample looks off here but was fine in the earlier assignment-proportion and library-size checks, that points more toward a distributional issue (degradation, complexity) than a straightforward depth or mapping problem.
 ```{r, fig.align="center"}
 # reshape the power-transformed counts matrix into long format, one row per gene per sample
 counts_long <- pivot_longer(as.data.frame(dge$counts^0.2),
@@ -597,7 +575,7 @@ Raw counts aren't directly comparable across samples: a sample sequenced to a gr
 ## Normalisation factors
 TMM (trimmed mean of M-values) normalisation corrects for RNA composition by comparing the distribution of log fold changes between each sample and a reference, trimming the most extreme values, and calculating a scaling factor from what remains, so that differences in RNA composition don't get mistaken for differences in expression.
 
-- *Look at the library sizes and normalisation factors. What does this tell you?*
+**Look at the library sizes and normalisation factors. What does this tell you?**
 ```{r, paged.print=FALSE}
 dge <- normLibSizes(dge, method = "TMM")
 dge$samples[, 2:3][order(dge$samples$lib.size, decreasing = TRUE), ]

@@ -1,5 +1,6 @@
 ---
 title: "Day 1 morning: QC, filtering and normalisation"
+subtitle: "Student worksheet"
 author: "Your name"
 date: "`r format(Sys.time(), '%d %B, %Y')`"
 output:
@@ -14,7 +15,7 @@ output:
 ---
 
 # Instructions
-This document knits from top to bottom as it stands. A few places have been left for you to complete, marked **Your turn**: either a written interpretation of a plot, or a line of code implementing a specific decision. Replace the placeholder with your own answer, then re-knit to check it still runs, before moving on to the next section.
+This notebook will knit into a html report as written. However, you will need to complete the marked sections so that the final dge object is correct for the next practical. Replace the placeholder with your own answer, then re-knit to check it still runs before moving on to the next section. Some chunks are marked `eval = FALSE` so the worksheet knits cleanly before you've filled anything in. Once you complete one of those chunks, remove `eval = FALSE` (or set it to `TRUE`) so it runs on re-knit.
 
 # Analysis setup
 Load packages and set options to be used in this session.
@@ -61,9 +62,9 @@ This workshop uses a [published bulk RNA-seq dataset](https://link.springer.com/
 
 # Load data
 ## Count data
-`counts.RData` contains an object called `counts`, a list produced by `Rsubread::featureCounts()`. It has four elements: the raw counts matrix, a basic annotation data frame, the sample (BAM file) names, and alignment stats.
+`counts.RData` contains an object called `counts`, which is a list produced by `Rsubread::featureCounts()`. It has four elements: the raw counts matrix, a basic annotation data frame, the sample (BAM file) names, and alignment stats.
 
-**counts\$annotation**
+**counts$annotation**
 This is the per-gene feature table from featureCounts, where each row is one gene and the semicolon-separated values are its exons collapsed together.
 
 - GeneID: Ensembl gene ID with version suffix (e.g. ENSG00000000003.15)
@@ -72,107 +73,78 @@ This is the per-gene feature table from featureCounts, where each row is one gen
 - Strand: +/-, one per exon
 - Length: total summed exon length for that gene (the value actually used for things like FPKM)
 
-**`counts\$counts`**
+**`counts$counts`**
 A matrix of raw read counts, one row per gene and one column per sample (as a BAM file). Rownames are the Ensembl gene IDs matching `counts$annotation$GeneID`; column names are the original BAM filenames. Each value is the number of reads featureCounts assigned to that gene for that sample.
 
 - GeneID: row name, same gene ID set and order as counts$annotation
 - Sample columns: one per BAM file, raw integer counts
 
-**counts\$stat**
+**counts$stat**
 A data frame summarising, per sample, how reads fell into each assignment category during the featureCounts run.
 
-- *Familiarise yourself with the counts object*
-```{r, message=FALSE}
+
+*Familiarise yourself with the `counts` list using whatever functions you'd normally use to inspect an unfamiliar object.*
+```{r, eval = FALSE}
+# Load in the counts list 
 load("../3-data/counts.RData")
 
-# inspect the counts list
-class(counts$counts)
-summary(counts)
-dim(counts$counts)
-head(counts$counts)
-head(counts$annotation)
+# Inspect counts and counts$counts
+
+
 ```
 
 ## Metadata
-`targets.csv` contains the fastq file names, cohort IDs, and sample metadata (disease severity, sex, fever day, serotype, etc).
-
-- *Familiarise yourself with the sample metadata*
-```{r}
+`targets.csv` contains the fastq file names, cohort IDs, and sample metadata (disease severity, sex, fever day, serotype, etc). *Familiarise yourself with the `targets` data frame the same way you just did for `counts`.*
+```{r, eval = FALSE}
+# Load in the sample metadata
 targets <- read.csv("../3-data/targets.csv", stringsAsFactors = FALSE)
 
-# inspect the targets data frame
-class(targets)
-dim(targets)
-names(targets)
-head(targets)
+# Inspect the sample metadata
+
 ```
 
 ### Match counts to metadata
-**Important:** the sample order in `targets.csv` may sometimes, but not always match the column order in `counts$counts`. It is good practice to check this and, if required, match them explicitly by sample ID. Otherwise, you may silently misassign samples and this will carry through to your downstream analysis.
+**Important:** the sample order in `targets.csv` may sometimes be different to the column order in `counts$counts`. Therefore, it is good practice to always check this and, if required, match them explicitly by sample ID. Otherwise, you may silently misassign samples and this will carry through to your downstream analysis.
 ```{r}
-# They are not in the same order
-colnames(counts$counts)
-targets$CohortID
 
-# First we will remove the .BAM from colnames(counts$counts)
-colnames(counts$counts) <- sub("\\.BAM$", "", colnames(counts$counts))
-colnames(counts$counts)
+# Check whether they are in the same order
+# Hint: identical()
 
-# Now we will use the match function to reorder targets to match the column order of counts$counts
-targets <- targets[match(colnames(counts$counts), targets$CohortID), ]
 
-# We can visually check that they are in the same order
-colnames(counts$counts)
-targets$CohortID
+# Remove the .BAM from colnames(counts$counts)
+# Hint: gsub()
 
-# Or, a more reliable way we can check this is by applying a safeguard
-stopifnot(colnames(counts$counts) == targets$CohortID)
+
+# Use the match function to reorder targets to match the column order of counts$counts
+
+
+# Check that they are in the same order again 
+
 ```
 
 
 ***
 
 # Add gene anotation
-We don't keep the featureCounts default `annotation` data frame for downstream work, because its `Chr`, `Start`, `End`, and `Strand` columns pack one semicolon-separated value per exon rather than one value per gene, which makes it awkward to merge, sort, or join against anything else. Instead we build a neat gene-level annotation straight from the Gencode GTF, keeping only `r ncol(annotation)` columns we'll actually use (chromosome name, start/end, gene length, gene id, gene type, and gene symbol).
+We don't keep the featureCounts default `annotation` dataframe for downstream work, because its `Chr`, `Start`, `End`, and `Strand` columns pack one semicolon-separated value per exon rather than one value per gene, which makes it awkward to merge, sort, or join against anything else. Instead we load a neat gene-level annotation built from the Gencode GTF (Gene Transfer Format), keeping only the columns we'll actually use (chromosome name, start/end, gene length, gene id, gene type, and gene symbol). Gene annotation release 49 (GRCh38.p14) was downloaded from [gencode](https://www.gencodegenes.org/human/) and matched to our counts ahead of time, so we can just load the finished `annotation` object here.
 
-Gene annotation release 50 (GRCh38.p14) was downloaded from [gencode](https://www.gencodegenes.org/human/).
-
-This confirms two things about the raw GTF import: because each row can describe a gene, transcript, or exon feature, columns that only apply at the transcript/exon level (`transcript_id`, `transcript_type`, `transcript_name`, `exon_number`, `exon_id`, `transcript_support_level`, `havana_transcript`, `hgnc_id`, `havana_gene`, `ont`, `protein_id`, `ccdsid`, `artif_dupl`) sit as `NA` on gene-level rows, along with `score` and `phase`, which GENCODE never populates at all; and `gene_type` already carries a biotype for each gene (e.g. `lncRNA`), which is why we keep that column rather than re-deriving it later.
-
-## Inspect the Gencode annotation
-GTF = Gene Transfer Format: a plain-text file format for storing gene annotation. Each line describes one genomic feature (a gene, transcript, exon, etc.), with columns for its chromosome, start/end position, strand, and feature type, plus a final column of key-value attributes (`gene_id`, `gene_type`, `gene_name`, and so on).
-
-The GTF we import stacks several feature types together: `gene`, `transcript`, `exon`, `CDS`, `start_codon`, `stop_codon`, `UTR`, and a rare category called `Selenocysteine`, all in one table. Each gene also has a `gene_type` label describing what kind of gene it is, such as `protein_coding`, `lncRNA`, or `miRNA`, but this label is repeated on every transcript, exon, CDS, and UTR row that belongs to that gene. That's why the raw counts for any one `gene_type` look much bigger than the actual number of genes, until we filter down to just the gene rows.
-```{r}
-# Load and inspect the gencode annotation dataframe. What do you notice?
-gencode <- as.data.frame(import("../3-data/gencode.v49.primary_assembly.annotation.gtf.gz"))
-class(gencode)
-dim(gencode)
-head(gencode)
-
-# How many of these rows are actually genes, versus other feature types?
-table(gencode$type)
+Below is the code I used to build the annotation from the gencode GTF. However, because the GTF is large, I have downloaded it and generated the annotation dataframe for you.
+```{r, eval = FALSE}
+# load in gencode GTF
+gencode <- as.data.frame(import("../../3-data/gencode.v49.primary_assembly.annotation.gtf.gz"))
 
 # subset to gene only
 gencode <- gencode[gencode$type == "gene", ]
-nrow(gencode)
-head(gencode)
-```
 
-Now that we have subsetted to genes only, the next step is to further tidy the data frame. We begin by dropping columns that are all NA and standardising the ENSEMBL gene ids by removing the number after the decimal point; (Ensembl gene IDs carry a version suffix after the dot (e.g. `ENSG00000000003.15`) that increments whenever Ensembl updates that gene's model, even though the base ID (`ENSG00000000003`) still refers to the same gene. Sometimes, the `counts` object you receive and the latest Gencode annotation are built from different annotation releases, so the same gene can show up with different version numbers in each one, and matching on the full versioned ID would wrongly treat those as non-matches. Stripping the suffix down to the stable base ID before matching avoids that problem.)
-
-Ensembl gene annotations change between releases: as genome evidence improves, individual gene models can be merged, split, or retired entirely, so a gene ID that existed in an older annotation does not always carry over unchanged into a newer one. In the case of this analysis, because `counts` was originally quantified against an older annotation and the GTF file we downloaded from Gencode is a more recent release, some genes in `counts` will have no matching ID in this version and will come back as `NA` in `idx`. Rather than drop those genes from `counts`, which would throw away real expression data over an annotation issue, we will keep every gene and simply leave its Gencode-derived fields (`gene_type`, `Symbol`, and so on) as `NA` where no match exists.
-```{r}
 # there are some columns that are all NA.... drop them
 gencode <- gencode[, colSums(is.na(gencode)) != nrow(gencode)]
-head(gencode)
 
 # standardise the ENSEMBL gene ids by removing the number after the decimal point
 gencode$ensembl_id <- gsub("\\..*", "", gencode$gene_id)
 counts_ids <- rownames(counts$counts)
 counts_ids <- gsub("\\..*", "", counts_ids)
 
-# match
+# match counts to gencode
 idx <- match(counts_ids, gencode$ensembl_id)
 sum(is.na(idx))  # genes with no equivalent in this Gencode release are left as NA, not dropped
 anno <- gencode[idx, ]
@@ -184,15 +156,6 @@ stopifnot(all(gencode$ensembl_id[idx[matched]] == counts_ids[matched]))
 # set row names for anno to match counts$counts
 rownames(anno) <- rownames(counts$counts)
 
-# inspect the cleaned annotation dataframme
-head(counts$counts)
-head(anno)
-```
-
-Now that we've cleaned up the annotation dataframe and matched it to our raw counts annotation, we want to add gene length. featureCounts already calculated this as the sum of each gene's exon lengths, which is the length that matters for this kind of normalisation, rather than the gene's full genomic span from Gencode (which would include introns). That's why we pull the length straight from `counts$annotation$Length` instead of recalculating it from the Gencode coordinates. While we already have  also want to add the gene symbols from the Gencode annotation as they are more up to date.
-
-The final check confirms that `annotation` and `counts$counts` have exactly the same gene IDs, in exactly the same order, row for row. `identical()` checks both the values and their order, not just that the same set of genes is present, so if this passes you know `annotation` describes the same gene as `counts$counts` on every row. That is what guarantees the two can be safely attached together later, for example in a DGEList, without silently mismatching gene metadata to the wrong expression values.
-```{r}
 # add gene length
 anno$length <- counts$annotation$Length
 
@@ -212,35 +175,38 @@ names(annotation)[names(annotation) == "seqnames"] <- "Chromosome"
 
 # final check
 stopifnot(identical(rownames(annotation), rownames(counts$counts)))
+```
 
-# save our final annotation dataframe
-save(annotation, file="../3-data/annotation.RData")
+Load and inspect the annotation datafram built from the code above.
+```{r}
+# load the pre-built gene-level annotation
+load("../3-data/annotation.RData")
+
+# inspect
+
 ```
 
 ***
 
 # Build the DGEList
 Next we combine the counts matrix, annotation dataframe and sample metadata into a single `DGEList` object, which is the standard container that `edgeR` and `limma` work with.
-```{r}
-# We set our group as targets$Severity which indicates whether a sample is DF or DHF
-dge <- DGEList(counts = counts$counts,
-               genes = annotation,
-               group = targets$Severity,
-               samples = targets)
+```{r, eval = FALSE}
+# create the DGEList. Hint: you will need four arguments.
 
-# We can make the colnames(dge) more informative, by adding our group ID
-colnames(dge) <- paste0(dge$samples$CohortID, "_", dge$samples$Severity)
+
+# Add group ID to colnames of dge to make them more informative
+
 
 # rownames of dge$counts are currently the raw Ensembl IDs. Set them to gene symbols where we have one
 # but otherwise fall back to the Ensembl ID for genes with no symbol, and keep dge$genes in sync
-gene_labels <- ifelse(is.na(dge$genes$Symbol), rownames(dge$genes), dge$genes$Symbol)
-gene_labels <- make.unique(gene_labels)
+# Hint: ifelse()
 
-rownames(dge$counts) <- gene_labels
-rownames(dge$genes) <- gene_labels
 
-# inspect the DGEList
-head(dge)
+```
+
+Inspect the finished `dge` object to confirm that everything is as it should be.
+```{r, eval = FALSE}
+
 ```
 
 ***
@@ -254,35 +220,31 @@ A diagnostic plot isn't testing the biological question itself, it's a quality c
 It's important to look at the statistics summarising the featureCounts run, so we can pick up on whether a sample had a problem with alignment or counting. Reads can fail to be assigned to a gene for several reasons (unmapped, ambiguous overlap, falling outside any annotated feature). Looking at the proportion of reads assigned per sample is a useful sanity check: a sample with an unusually low proportion assigned may indicate a library prep or alignment problem.
 
 - *Inspect the mapping statistics*
-```{r}
-# exrtract featureCounts mapping summary statistics from our counts object (we didn't save the stats to the DGEList)
-stats <- counts$stat
+```{r, eval = FALSE}
+# exrtract featureCounts mapping summary statistics from the counts object (we didn't save the stats to the DGEList)
 
-# inspect the mapping statistics
-dim(stats)
-stats
+
+# Inspect the mapping stats
 ```
 
 A few of these rows carry no useful information (all-zero categories), so we'll exclude them. We also need to move the information in the "Status" column into the rownames, since the calculation we're about to make needs every remaining column to be numeric.
-```{r}
+```{r, eval = FALSE}
 # set the Status names as the rownames of stat, and remove the Status columns
-rownames(stats) <- stats[, 1]
-stats <- stats[, -1]
 
 # drop status categories with no value in any sample
-stats <- stats[rowSums(stats) != 0, ]
-stats
+
 ```
 
 These samples were multiplexed using Illumina indexed adapters, meaning each library was tagged with its own barcode, pooled, and sequenced in a single run. Samples sequenced this way end up with different library sizes. Even though the goal when multiplexing is usually similar depth for every sample, differences in library prep efficiency, molarity estimation, and pooling can introduce some variation regardless.
 
 Therefore, comparing raw read counts between samples isn't a fair comparison, so we convert each category to a proportion of that sample's total to put every sample on the same scale. This helps inform whether a sample genuinely has an unusually high fraction of unmapped or unassigned reads, rather than just a naturally lower sequencing depth.
-```{r}
+```{r, eval = FALSE}
 # calculate proportions
-stats_prop <- t(stats) / colSums(stats)
+# Hint: sweep()
+
 
 # inspect the finished mapping stats dataframe
-stats_prop
+
 ```
 
 It's easier to view these data as a stacked bar plot.
@@ -291,33 +253,29 @@ It's easier to view these data as a stacked bar plot.
 - **Unassigned_Unmapped:** the read did not map to the reference genome
 - **Unassigned_NoFeatures:** the read mapped, but to a region that doesn't overlap any annotated gene (e.g. intronic read)
 - **Unassigned_Ambiguity:** the read overlaps more than one gene, so featureCounts can't tell which one it belongs to
-```{r, fig.align="center"}
+```{r, fig.align="center", eval = FALSE}
 # convert to a long dataframe for plotting
-stats_long <- pivot_longer(as.data.frame(stats_prop), cols = everything(), names_to = "Status", values_to = "Proportion")
-stats_long$Sample <- factor(rep(colnames(dge), each = ncol(stats_prop)), levels = colnames(dge))
+
 
 # put Assigned last so it stacks at the bottom
-stats_long$Status <- factor(stats_long$Status,
-  levels = c("Unassigned_Unmapped", "Unassigned_Ambiguity", "Unassigned_NoFeatures", "Assigned"))
 
+# plot
 ggplot(stats_long, aes(x = Sample, y = Proportion, fill = Status)) +
   geom_col() +
   scale_fill_brewer(palette = "Set2") +
   labs(title = "Proportion of reads by assignment status", x = NULL, y = "Proportion of reads")
 ```
 
-**Your turn:** does any sample stand out with an unusually low proportion of `Assigned` reads, or an unusually large share of any one unassigned category? What would that suggest about that sample?
+**Does any sample stand out with an unusually low proportion of `Assigned` reads, or an unusually large share of any one unassigned category? What would that suggest about that sample?**
 
 > _(write your answer here)_
 
 
 ## Raw library size
 Library size is the total number of reads assigned to genes in a sample, and it commonly varies between samples just from incidental pooling depth, not biology. This matters because a gene can look more highly expressed in one sample purely because that sample has a bigger library overall, so checking library sizes lets us flag any sample that looks unusually low before it skews later comparisons. It's also worth checking whether library size tracks technical factors like `RNAIsoBatch` or `LibraryPrepYear` rather than just the biological groups (`DF` versus `DHF`), as this would indicate a batch effect.
-```{r, fig.align="center"}
-# create a data frame of library sie (total assigned reads per sample)
-libdf <- data.frame(Sample = factor(colnames(dge), levels = colnames(dge)),
-                    LibSize = dge$samples$lib.size,
-                    Group = dge$samples$group)
+```{r, fig.align="center", eval = FALSE}
+# create a data frame consisting of sample id, library size (total assigned reads per sample), and group. Call it libdf.
+
 
 # plot
 ggplot(libdf, aes(x = Sample, y = LibSize, fill = Group)) +
@@ -327,15 +285,14 @@ ggplot(libdf, aes(x = Sample, y = LibSize, fill = Group)) +
   labs(title = "Raw library sizes", x = NULL, y = "Library size")
 ```
 
-**Your turn:** What do you notice about the library sizes? What do you think the next step might be? 
+**What do you notice about the library sizes? What do you think the next step might be?**
 
 > _(write your answer here, including how big the smallest and largest library sizes are, and whether the difference looks like it tracks `Group` or looks unrelated to it)_
 
 Since our groups may not explain all of this variation, it is worth checking whether a technical factor does instead, such as which `RNAIsoBatch` a sample was processed in, or which `LibraryPrepYear` its library came from. If library size tracks one of these more closely than it tracks severity, that would point to a technical source for the variation rather than anything biological.
-```{r, fig.height=4.5, fig.width=12, fig.align='center'}
-# create factors for the variables we want to colour by
-libdf$RNAIsoBatch <- factor(targets$RNAIsoBatch, levels = unique(targets$RNAIsoBatch))
-libdf$LibraryPrepYear <- factor(targets$LibraryPrepYear)
+```{r, fig.height=4.5, fig.width=12, fig.align='center', eval = FALSE}
+# create factors for the variables we want to colour by.
+
 
 # we're making two plots here that we can show side-by-side. To do this, we first assign each plot to a variable...
 a <- ggplot(libdf, aes(x = Sample, y = LibSize, fill = RNAIsoBatch)) +
@@ -354,7 +311,7 @@ b <- ggplot(libdf, aes(x = Sample, y = LibSize, fill = LibraryPrepYear)) +
 a + b
 ```
 
-**Your turn:** do samples cluster together by batch or by year? Does either technical factor look like it explains the variation in library size better than chance would?
+**Do samples cluster together by batch or by year? Does either technical factor look like it explains the variation in library size better than chance would?**
 
 > _(write your answer here)_
 
@@ -371,20 +328,16 @@ A few common causes:
 - **Contamination:** leftover genomic DNA or failed rRNA depletion changes what's actually being counted, not just how much
 - **Biology:** less common, but a sample with a genuinely distinct transcriptional state can produce a distribution that looks different to the rest
 
-If a sample looks off here but was fine in the earlier assignment-proportion and library-size checks, that points more toward something shape-related (degradation, complexity) than a straightforward depth or mapping problem.
-```{r, fig.align="center"}
-# reshape the power-transformed counts matrix into long format, one row per gene per sample
-counts_long <- pivot_longer(as.data.frame(dge$counts^0.2),
-                            cols = everything(),
-                            names_to = "Sample",
-                            values_to = "value")
+If a sample looks off here but was fine in the earlier assignment-proportion and library-size checks, that points more toward a distributional issue (degradation, complexity) than a straightforward depth or mapping problem.
+```{r, fig.align="center", eval = FALSE}
+# reshape the power-transformed counts matrix into long format, one row per gene per sample. Hint: use the pivot_longer function. Save your new variable as counts_long.
 
-# attach each sample's group matched back by sample name
-counts_long$Group <- dge$samples$group[match(counts_long$Sample,
-                                             colnames(dge))]
 
-# keep samples in the same order as dge
-counts_long$Sample <- factor(counts_long$Sample, levels = colnames(dge))
+# attach a column for group, called Group. Ensure it is matched to sample name.
+
+
+# attache a sample ID column called Sample. Make sure this is a factor.
+
 
 # plot
 ggplot(counts_long, aes(x = Sample, y = value, fill = Group)) +
@@ -394,17 +347,16 @@ ggplot(counts_long, aes(x = Sample, y = value, fill = Group)) +
   labs(title = "Raw counts consistency", x = NULL, y = expression(counts^0.2))
 ```
 
-**Your turn:** does any sample's box sit noticeably above or below the dashed reference line, or look a different shape to the rest? If so, which of the four causes listed above looks most consistent with what else you've seen so far?
+**Does any sample's box sit noticeably above or below the dashed reference line, or look a different shape to the rest? If so, which of the four causes listed above looks most consistent with what else you've seen so far?**
 
 > _(write your answer here)_
 
 
 ## Proportion of raw counts equal to 0
 This plot shows the proportion of genes with a raw count of exactly zero for each sample. In a well-behaved experiment, you'd expect a broadly similar proportion of undetected genes across samples of similar depth and quality, so a sample with a noticeably higher proportion of zero counts than the rest can point to lower RNA quality, reduced library complexity, or some other technical issue reducing how many genes were actually captured.
-```{r, fig.align="center"}
-zerodf <- data.frame(Sample = factor(colnames(dge), levels = colnames(dge)),
-                     Proportion = colMeans(dge$counts == 0),
-                     Group = dge$samples$group)
+```{r, fig.align="center", eval = FALSE}
+# create a data frame consisting of sample id, proportion of genes with a raw count of exactly 0, and group. Call it zerodf.
+
 
 ggplot(zerodf, aes(x = Sample, y = Proportion, fill = Group)) +
   geom_col() +
@@ -413,14 +365,14 @@ ggplot(zerodf, aes(x = Sample, y = Proportion, fill = Group)) +
   labs(title = "Proportion of raw counts = to 0", x = NULL, y = "Proportion")
 ```
 
-**Your turn:** is there a sample sitting clearly apart from the rest here? Does it line up with anything you noticed in the previous plots?
+**Is there a sample sitting clearly apart from the rest here? Does it line up with anything you noticed in the previous plots?**
 
 > _(write your answer here)_
 
 
 ## Checking XIST and DDXY expression
 `XIST` drives X-chromosome inactivation in females, so it's only expressed in individuals with two X chromosomes. Conversely, `DDX3Y` sits in the male-specific region of the Y chromosome, and can only be expressed by individuals with a Y chromosome. If a sample recorded as "male" shows high `XIST`, or a sample recorded as "female" shows `DDX3Y` expression, it could indicate a sample swap or an error in the recorded sex metadata rather than genuine biology. We use `RPKM` (Reads Per Kilobase of transcript per Million mapped reads) here rather than raw counts as this normalises the expression level for both gene length and library size.
-```{r, fig.height=4.5, fig.width=12, fig.align="center"}
+```{r, fig.height=4.5, fig.width=12, fig.align="center", eval = FALSE}
 # calculate RPKM-normalised expression for every gene
 rpkms <- rpkm(dge)
 
@@ -435,13 +387,8 @@ ddx3y <- rpkms[dge$genes$Symbol %in% "DDX3Y", ]
 sex <- as.factor(dge$samples$Sex)
 sex_labels <- setNames(paste0(colnames(dge)," (", dge$samples$Sex, ")"), colnames(dge))
 
-# build a long-format data frame, one row per sample per gene, so both genes can be plotted side by side
-sexgenedf <- data.frame(
-  Sample = factor(rep(colnames(dge), 2), levels = colnames(dge)),
-  Sex = rep(sex, 2),
-  Gene = rep(c("XIST", "DDX3Y"), each = ncol(dge)),
-  rpkm = c(xist, ddx3y)
-)
+# build a long-format data frame, one row per sample per gene, so both genes can be plotted side by side: columns Sample, Sex, Gene (gene symbol, repeated for each sample) and rpkm. Call it sexgenedf.
+
 
 # plot
 ggplot(sexgenedf, aes(x = Sample, y = rpkm, fill = Sex)) +
@@ -452,17 +399,17 @@ ggplot(sexgenedf, aes(x = Sample, y = rpkm, fill = Sex)) +
   labs(title = "Sex-linked marker gene expression", x = NULL, y = "rpkm")
 ```
 
-**Your turn:** is there a sample whose `XIST`/`DDX3Y` expression doesn't match its recorded `Sex`? Which `CohortID` is it, and what do you think the recorded sex should actually be?
+**Is there a sample whose `XIST`/`DDX3Y` expression doesn't match its recorded `Sex`? Which `CohortID` is it, and what do you think the recorded sex should actually be?**
 
 > _(write your answer here)_
 
 Having identified the mismatched sample above, relabel it below. We write a new column so as not to over-write the original, and also create a new column indicating that it was mislabelled, so we can keep an eye on this sample downstream.
-```{r}
+```{r, eval = FALSE}
 # create new labels
 dge$samples$Sex_new <- dge$samples$Sex
 dge$samples$mislabelled <- FALSE
 
-# Your turn: uncomment and fill in the CohortID and corrected sex you identified above
+# Uncomment and fill in the CohortID and corrected sex you identified above
 # dge$samples$Sex_new[dge$samples$CohortID == "___"] <- "___"
 # dge$samples$mislabelled[dge$samples$CohortID == "___"] <- TRUE
 
@@ -473,7 +420,7 @@ dge$samples
 
 ## Haemoglobin gene expression
 Checking haemoglobin gene expression can reveal red blood cell contamination in a sample. These genes sequence well but aren't biologically interesting not are supposed to be in PBMCs, the material we sequenced, so we'll remove them during filtering. *What else do you notice about the expression of these genes?*
-```{r, fig.height=5, fig.width=15, fig.align="center"}
+```{r, fig.height=5, fig.width=15, fig.align="center", eval = FALSE}
 # known human haemoglobin subunit gene symbols
 hb_genes <- c("HBA1", "HBA2", "HBB", "HBD", "HBE1", "HBG1", "HBG2", "HBM", "HBQ1", "HBZ")
 
@@ -502,22 +449,21 @@ ggplot(hb_long, aes(x = Sample, y = rpkm, fill = Group)) +
   theme(axis.text.x = element_text(size = 8, angle = 45, hjust = 1))
 ```
 
-**Your turn:** are there any samples with much higher haemoglobin expression than the rest, and is that pattern consistent across several of the genes rather than just one? What might explain it, and why might `HBE1` and `HBZ` not show the same pattern?
+**Are there any samples with much higher haemoglobin expression than the rest, and is that pattern consistent across several of the genes rather than just one? What might explain it, and why might `HBE1` and `HBZ` not show the same pattern?**
 
 > _(write your answer here)_
 
 ## Genes on chrM
 As we saw in the lecture slides, we tend to observe highly variable expression of genes on the mitochondrial chromosome in our studies. High expression of these genes can indicate cell damage, cell death, or metabolic stress. While in some cases expression of these 37 genes can reflect real biology, I think they more often indicate sample stress, and here they introduce a great deal of variation. Therefore, I always check their expression to see whether they need to be excluded at the filtering step. *What else do you notice about the expression of these genes?*
-```{r, fig.height=16, fig.width=16, fig.align="center"}
-# subset annotation to genes on the mitochondrial chromosome and pull RPKMs
-mt <- dge$genes[which(dge$genes$Chromosome == "chrM"), ]
-mtexpr <- rpkms[rownames(rpkms) %in% mt$Symbol, ]
 
-# reshape to long format, one row per gene per sample, for faceted plotting
-mt_long <- pivot_longer(as.data.frame(t(mtexpr)),
-                        cols = everything(),
-                        names_to = "Gene",
-                        values_to = "rpkm")
+**Make the equivalent plot to the haemoglobin one above, but for genes on the mitochondrial chromosome. Instead of a hardcoded gene list, subset `dge$genes` to rows where `Chromosome == "chrM"`.**
+```{r, fig.height=16, fig.width=16, fig.align="center", eval = FALSE}
+# Subset annotation to genes on the mitochondrial chromosome and pull RPKMs
+mt <-
+mtexpr <-
+
+# Reshape to long format, one row per gene per sample, for faceted plotting
+mt_long <-
 
 # keep samples in the same order as dge, rather than alphabetical
 mt_long$Sample <- factor(rep(colnames(dge), each = nrow(mtexpr)), levels = colnames(dge))
@@ -525,60 +471,40 @@ mt_long$Sample <- factor(rep(colnames(dge), each = nrow(mtexpr)), levels = colna
 # attach each sample's group, matched back by sample name
 mt_long$Group <- dge$samples$group[match(mt_long$Sample, colnames(dge))]
 
-# one panel per mitochondrial gene, with its own y-axis scale
-ggplot(mt_long, aes(x = Sample, y = rpkm, fill = Group)) +
-  geom_col() +
-  facet_wrap(~Gene, scales = "free_y", ncol = 5) +
-  scale_fill_manual(values = group_pal) +
-  theme(axis.text.x = element_text(size = 7, angle = 45, hjust = 1)) +
-  labs(title = "Mitochondrial gene expression", x = NULL, y = "rpkm")
+# Plot one panel per mitochondrial gene, with its own y-axis scale,
+# the same way the haemoglobin plot above does
+
 ```
 
-**Your turn:** which samples consistently stand out with the highest mitochondrial gene expression? Are they from the same group, and what does that tell you about whether this is a technical or a biological effect?
+**Which samples consistently stand out with the highest mitochondrial gene expression? Are they from the same group, and what does that tell you about whether this is a technical or a biological effect?**
 
 > _(write your answer here)_
 
 ***
 
 # Filtering
-We remove the sex-linked genes used for QC, haemoglobin genes, mitochondrial genes, and restrict to protein-coding genes only (since downstream interpretation assumes a protein product). Finally, we filter out lowly-expressed genes with `filterByExpr` (which uses counts per group rather than a fixed threshold). After each step we recalculate library size with `keep.lib.sizes = FALSE`, so it reflects only the genes kept. We look at nrow(dge) after each step to confirm that we have filtered out the correct number of genes.
-```{r, collapse=TRUE}
+Based on the QC checks above, decide which categories of genes should be removed before downstream analysis, and implement that filtering yourself. We also restrict to protein-coding genes only (since downstream interpretation assumes a protein product), and filter out lowly-expressed genes with `filterByExpr` (which uses counts per group rather than a fixed threshold). After each filtering step, recalculate library size with `keep.lib.sizes = FALSE` so it reflects only the genes kept, and check nrow(dge) to see how many genes were removed.
+```{r, collapse=TRUE, eval = FALSE}
 nrow(dge)
 
-# Sex-linked genes (XIST and the Y chromosome)
-dge <- dge[which(dge$genes$Symbol != "XIST"), , keep.lib.sizes = FALSE]
-dge <- dge[which(dge$genes$Chromosome != "chrY"), , keep.lib.sizes = FALSE]
-nrow(dge)
+# Based on what you found during QC (the sex-check genes, haemoglobin expression, and mitochondrial gene expression), decide which categories of genes should be removed before downstream analysis, and implement that filtering here. Check nrow(dge) after each step to see how many genes were removed.
 
-# Haemoglobin genes
-hb_genes <- c("HBA1", "HBA2", "HBB", "HBD", "HBE1", "HBG1", "HBG2", "HBM", "HBQ1", "HBZ")
-dge <- dge[!dge$genes$Symbol %in% hb_genes, , keep.lib.sizes = FALSE]
-nrow(dge)
 
-# Genes on mitochondrial chromosome
-dge <- dge[which(dge$genes$Chromosome != "chrM"), , keep.lib.sizes = FALSE]
-nrow(dge)
 
-# Subset to protein-coding genes
-dge <- dge[which(dge$genes$gene_type == "protein_coding"), , keep.lib.sizes = FALSE]
-nrow(dge)
+# afterwards, subset to protein-coding genes only
 
-# Filter genes with low expression
-# Your turn: replace the placeholder below with a filterByExpr() call (see ?filterByExpr),
-# using dge$samples$group so the threshold is assessed per group rather than overall
-keep <- rep(TRUE, nrow(dge))
-dge <- dge[keep, , keep.lib.sizes = FALSE]
+
+# Filter genes with low expression using the filterByExpr() function
+
 nrow(dge)
 ```
-After filtering, `r nrow(dge)` genes remain for downstream analysis.
+After filtering, `r if (exists("dge")) nrow(dge) else "___"` genes remain for downstream analysis.
 
 ## Raw library size after filtering and normalisation
 These are the raw library sizes again, just recomputed after filtering, not scaled by the norm.factors from the plot above. TMM doesn't change `lib.size` itself; it only sets `norm.factors`, which get applied downstream when computing CPM or logCPM, so the bars here still show each sample's raw sequencing depth.
-```{r, fig.height=4.5, fig.width=12, fig.align='center'}
-# library size after filtering, not yet scaled by TMM norm.factors
-libdf2 <- data.frame(Sample = factor(colnames(dge), levels = colnames(dge)),
-                     LibSize = dge$samples$lib.size,
-                     Group = dge$samples$group)
+```{r, fig.height=4.5, fig.width=12, fig.align='center', eval = FALSE}
+# create a data frame with the same structure as libdf above, but using the filtered dge object, for comparison with the pre-filtering plot. Call it libdf2.
+
 
 # same y-axis scale on both so the drop in library size after filtering is easy to compare
 a <- ggplot(libdf, aes(x = Sample, y = LibSize, fill = Group)) +
@@ -596,17 +522,15 @@ b <- ggplot(libdf2, aes(x = Sample, y = LibSize, fill = Group)) +
 a + b
 ```
 
-**Your turn:** how much has filtering reduced each sample's library size, and does the reduction look roughly consistent across samples?
+**How much has filtering reduced each sample's library size, and does the reduction look roughly consistent across samples?**
 
 > _(write your answer here)_
 
 ## Proportion of counts equal to 0 after filtering
 Since `filterByExpr` specifically removes genes with low or inconsistent counts across samples, the proportion of zero counts should drop sharply compared to the pre-filtering plot. This is mainly a sanity check that filtering actually did what it was meant to.
-```{r, fig.height=4.5, fig.width=12, fig.align='center'}
-# recompute the proportion of zero counts now that lowly-expressed genes have been filtered out, for comparison with the pre-filtering plot
-zerodf2 <- data.frame(Sample = factor(colnames(dge), levels = colnames(dge)),
-                      Proportion = colMeans(dge$counts == 0),
-                      Group = dge$samples$group)
+```{r, fig.height=4.5, fig.width=12, fig.align='center', eval = FALSE}
+# create a data frame with the same structure as zerodf above, but using the filtered dge object, for comparison with the pre-filtering plot. Call it zerodf2.
+
 
 a <- ggplot(zerodf, aes(x = Sample, y = Proportion, fill = Group)) +
   geom_col() +
@@ -623,7 +547,7 @@ b <- ggplot(zerodf2, aes(x = Sample, y = Proportion, fill = Group)) +
 a + b
 ```
 
-**Your turn:** did filtering work as expected? Is the sample with the highest proportion of zero counts still the same one as before filtering?
+**Did filtering work as expected? Is the sample with the highest proportion of zero counts still the same one as before filtering?**
 
 > _(write your answer here)_
 
@@ -635,19 +559,16 @@ Raw counts aren't directly comparable across samples: a sample sequenced to a gr
 ## Normalisation factors
 TMM (trimmed mean of M-values) normalisation corrects for RNA composition by comparing the distribution of log fold changes between each sample and a reference, trimming the most extreme values, and calculating a scaling factor from what remains, so that differences in RNA composition don't get mistaken for differences in expression.
 
-- *Look at the library sizes and normalisation factors. What does this tell you?*
-```{r, paged.print=FALSE}
-dge <- normLibSizes(dge, method = "TMM")
-dge$samples[, 2:3][order(dge$samples$lib.size, decreasing = TRUE), ]
+**Look at the library sizes and normalisation factors. What does this tell you?**
+```{r, paged.print=FALSE, eval = FALSE}
+# Apply TMM normalisation using the normLibSizes function in edgeR
+
 ```
 
-We can also view this as a bar plot
-```{r, fig.align='center'}
-# pull out the norm.factors TMM just calculated, one per sample
-normdf <- data.frame(Sample = factor(colnames(dge),
-                                     levels = colnames(dge)),
-                     NormFactor = dge$samples$norm.factors,
-                     Group = dge$samples$group)
+View normalisation factors as a bar plot
+```{r, fig.align='center', eval = FALSE}
+# create a dataframe with the norm.factors TMM just calculated, one per sample: columns Sample, NormFactor and Group. Call it normdf.
+
 
 ggplot(normdf, aes(x = Sample, y = NormFactor, fill = Group)) +
   geom_col() +
@@ -658,13 +579,13 @@ ggplot(normdf, aes(x = Sample, y = NormFactor, fill = Group)) +
   theme(axis.text.x = element_text(angle = 45, hjust = 1))
 ```
 
-**Your turn:** which sample has the lowest normalisation factor? Does it match anything you flagged earlier in this document, and why would TMM pull its effective library size down to compensate?
+**Which sample has the lowest normalisation factor? Does it match anything you flagged earlier in this document, and why would TMM pull its effective library size down to compensate?**
 
 > _(write your answer here)_
 
 ## Relative log expression (RLE) plots
 An RLE plot is a more sensitive way to spot normalisation problems than comparing library sizes alone. For each gene, we subtract its median log-expression across all samples, so a well-behaved sample should have values centred on zero. Before TMM normalisation, a sample with distorted RNA composition will show a box shifted away from zero. After normalisation, the boxes should all sit close to zero with a similar spread.
-```{r, fig.height=8, fig.width=10}
+```{r, fig.height=8, fig.width=10, eval = FALSE}
 # convert to long dataframe
 rle_long <- function(y, label) {
   rle <- y - apply(y, 1, median)
@@ -675,13 +596,11 @@ rle_long <- function(y, label) {
   df
 }
 
-# logCPM using raw library sizes (before TMM) vs TMM-adjusted library sizes (after)
-y_raw  <- cpm(dge, log = TRUE, normalized.lib.sizes = FALSE)
-y_norm <- cpm(dge, log = TRUE)
+# calculate logCPM twice: once using raw library sizes (before TMM), once using TMM-adjusted library sizes (after). Hint: cpm(), normalized.lib.sizes argument.
 
-rle_df <- rbind(rle_long(y_raw, "Before TMM"), rle_long(y_norm, "After TMM"))
-rle_df$Normalisation <- factor(rle_df$Normalisation, levels = c("Before TMM", "After TMM"))
-rle_df$Group <- dge$samples$group[match(rle_df$Sample, colnames(dge))]
+
+# combine both into one long dataframe using rle_long(), set Normalisation as a factor with levels "Before TMM" then "After TMM", and attach each sample's Group matched back by sample name. Call it rle_df.
+
 
 # plot
 ggplot(rle_df, aes(x = Sample, y = RLE, fill = Group)) +
@@ -695,7 +614,7 @@ ggplot(rle_df, aes(x = Sample, y = RLE, fill = Group)) +
         axis.title = element_text(size = 10)) +
             coord_cartesian(ylim = c(-3, 3))
 ```
-**Your turn:** which sample stands out before TMM normalisation? Does it match anything you flagged earlier in this document? What changes about it after TMM, and what doesn't?
+**Which sample stands out before TMM normalisation? Does it match anything you flagged earlier in this document? What changes about it after TMM, and what doesn't?**
 
 > _(write your answer here)_
 
@@ -703,7 +622,7 @@ ggplot(rle_df, aes(x = Sample, y = RLE, fill = Group)) +
 
 # Save your progress
 Save the filtered and normalised `dge` object so we can pick up directly from here this afternoon.
-```{r}
+```{r, eval = FALSE}
 save(dge, file = "../3-data/dge_filtered_normalised.RData")
 ```
 

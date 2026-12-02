@@ -1,5 +1,6 @@
 ---
 title: "Day 2 morning: pathway enrichment"
+subtitle: "Solutions"
 author: "Stephanie Studniberg"
 date: "`r format(Sys.time(), '%d %B, %Y')`"
 output:
@@ -29,6 +30,7 @@ library(enrichplot)
 library(clusterProfiler)
 library(workflowr)
 library(renv)
+library(pathview)
 
 # source our helper functions, kindly supplied by
 # Alex Garnham from the Walter and Eliza Hall Institute
@@ -59,6 +61,10 @@ knitr::opts_chunk$set(
 options(scipen = 0)
 options(digits = 4)
 
+# KEGG's REST API can be slow to respond; raise R's connection timeout so
+# kegga()/getGeneKEGGLinks() has long enough to finish downloading
+options(timeout = 300)
+
 # load in data from yesterday
 load("../../3-data/DE_results_solution.RData")
 ```
@@ -82,7 +88,7 @@ go <- goana(fit, coef = "DHFvsDF", geneid = fit$genes$EntrezID, species = "Hs")
 go <- topGO(go, ontology = c("BP"), number = Inf)
 go <- GO_genes(go, tt, species = "Hs", gene_id = "EntrezID")
 
-# Rename "up" and "down" columms to our clinical groups
+# Rename "up" and "down" columns to our clinical groups
 colnames(go)[colnames(go) == "P.Up"]   <- "P.DHF"
 colnames(go)[colnames(go) == "P.Down"] <- "P.DF"
 colnames(go)[colnames(go) == "UpGenes"]   <- "DHF_genes"
@@ -111,7 +117,6 @@ go_dhf <- head(go[order(go$P.DHF), ], 10)
 go_df$Term  <- factor(go_df$Term, levels = rev(go_df$Term))
 go_dhf$Term <- factor(go_dhf$Term, levels = rev(go_dhf$Term))
 
-# plot
 a <- ggplot(go_dhf, aes(x = Term, y = -log10(P.DHF))) +
   geom_col(fill = group_pal[["DHF"]]) +
   coord_flip() +
@@ -130,14 +135,14 @@ a + b
 ```
 
 ## KEGG enrichment
-KEGG enrichment with the kegga() function is performed similarly to goana().
+KEGG enrichment with the `kegga()` function is performed similarly to `goana()`.
 ```{r, message=FALSE}
 # perform kegg
 kegg <- kegga(fit, coef = "DHFvsDF", geneid = fit$genes$EntrezID, species = "Hs")
 kegg <- topKEGG(kegg, number = Inf)
 kegg <- KEGG_gene(kegg, tt, species = "Hs", gene_id = "EntrezID")
 
-# Rename "up" and "down" columms to our clinical groups
+# Rename "up" and "down" columns to our clinical groups
 colnames(kegg)[colnames(kegg) == "P.Up"]   <- "P.DHF"
 colnames(kegg)[colnames(kegg) == "P.Down"] <- "P.DF"
 colnames(kegg)[colnames(kegg) == "UpGenes"]   <- "DHF_genes"
@@ -146,13 +151,19 @@ colnames(kegg)[colnames(kegg) == "DownGenes"] <- "DF_genes"
 head(kegg, 20)
 ```
 
-Top 20 significant KEGG pathawys enriched for DHF
+Top 20 significant KEGG pathways enriched for DHF
 ```{r}
 head(kegg[order(kegg$P.DHF), ], 20)
 ```
 
+**Viewing a pathway through pathview:** I didn't tell you to install the pathview package, but if you can install the pathview package from Bioconductor, you can run the below chunk.
+```{r, eval = FALSE}
+pathview(gene.data = tt$logFC, 
+         pathway.id = "hsa00190", 
+         limit = list(gene=20, cpd=1))
+```
 
-Top 20 significant KEGG pathawys enriched for DF
+Top 20 significant KEGG pathways enriched for DF
 ```{r}
 head(kegg[order(kegg$P.DF), ], 20)
 ```
@@ -168,7 +179,6 @@ kegg_dhf <- head(kegg[order(kegg$P.DHF), ], 10)
 kegg_df$Pathway  <- factor(kegg_df$Pathway, levels = rev(kegg_df$Pathway))
 kegg_dhf$Pathway <- factor(kegg_dhf$Pathway, levels = rev(kegg_dhf$Pathway))
 
-# plot
 a <- ggplot(kegg_dhf, aes(x = Pathway, y = -log10(P.DHF))) +
   geom_col(fill = group_pal[["DHF"]]) +
   coord_flip() +
@@ -192,7 +202,7 @@ As you can see, not every enriched KEGG pathway is biologically meaningful in th
 ## Gene set enrichment analysis (GSEA) with clusterProfiler
 In contrast to ORA, which tests pre-defined gene sets against gene lists split into significant/not-significant, GSEA tests pre-defined gene sets against the full gene list directly (i.e. every row of tt tested in the DE analysis) ranked by evidence of differential expression. This allows GSEA to detect a gene set whose genes show a coordinated shift, even when none of them individually reach significance on their own.
 
-The `clusterProfiler` package runs true GSEA algorithm published by [Submaranian et al. 2005](https://www.pnas.org/doi/10.1073/pnas.0506580102). GSEA ranks every gene by a chosen statistic (here, logFC) instead of applying a significance cutoff, then tests whether a gene set's members cluster near the top or bottom of that ranking. `gseGO()` tests GO terms and `gseKEGG()` tests KEGG pathways, both working directly off this ranked list.
+The `clusterProfiler` package runs the true GSEA algorithm published by [Subramanian et al. 2005](https://www.pnas.org/doi/10.1073/pnas.0506580102). GSEA ranks every gene by a chosen statistic (here, logFC) instead of applying a significance cutoff, then tests whether a gene set's members cluster near the top or bottom of that ranking. `gseGO()` tests GO terms and `gseKEGG()` tests KEGG pathways, both working directly off this ranked list.
 ```{r}
 # build the ranked gene list GSEA needs: a named numeric vector of logFC,
 # named by Entrez ID, sorted from most positive (up in DHF) to most negative
@@ -257,7 +267,7 @@ The [workflowr package](https://workflowr.github.io/workflowr/) builds a version
 If you have your own counts matrix and sample metadata, this is a good time to try running today and yesterday's code against it instead of the dengue dataset. A few things to check before you start:
 
 - Does your counts matrix have genes as rows and samples as columns, matching your metadata table?
-- Do your sample IDs in the counts matrix and the metadata table actually match — and are they in the same order? (We deliberately didn't assume this for the dengue data this morning — don't assume it for your own data either.)
+- Do your sample IDs in the counts matrix and the metadata table actually match; are they in the same order? (We deliberately didn't assume this for the dengue data this morning; don't assume it for your own data either.)
 - What's your comparison of interest, and does your metadata have a column encoding it cleanly as two or more groups?
 - Are there any known confounders (batch, sex, timepoint) you should check for in an MDS plot before committing to a model?
 

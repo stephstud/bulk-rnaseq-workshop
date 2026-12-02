@@ -1,5 +1,6 @@
 ---
 title: "Day 1 afternoon: data visualisation, variation and differential expression"
+subtitle: "Solutions"
 author: "Stephanie Studniberg"
 date: "`r format(Sys.time(), '%d %B, %Y')`"
 output:
@@ -14,7 +15,7 @@ output:
 ---
 
 # Analysis setup
-Load packages and set options to be used in this session. Also read in the DGEList containing our filtered ad normalised counts from this morning.
+Load packages and set options to be used in this session. Also read in the DGEList containing our filtered and normalised counts from this morning.
 ```{r setup, message=FALSE, warning=FALSE}
 library(ggplot2)
 library(patchwork)
@@ -63,8 +64,8 @@ serotype_col[is.na(serotype_col)] <- "grey70"
 
 ***
 
-# Data vis: Iadentifying sources of variation
-Now that we have filtered our counts and calclated the TMM normalisation factors, we can look at the overall transcriptional profile of each sample to check that the data behaves as expected and to catch anything that we may need to adjust for in the design.
+# Data vis: identifying sources of variation
+Now that we have filtered our counts and calculated the TMM normalisation factors, we can look at the overall transcriptional profile of each sample to check that the data behaves as expected and to catch anything that we may need to adjust for in the design.
 
 ## Heatmap of top 500 most variable genes
 Firstly, we can look at a heatmap of the top 500 most variable genes. This lets us check whether samples cluster together in a way that matches our expectations, by group, by sex, or by any other known factor, using the genes with the greatest degree of variance and are therefore most informative. If samples don't cluster as expected, that's a flag to look more closely before moving on to differential expression.
@@ -140,7 +141,7 @@ plotMDS(dge,
 Dimension 2 separates the groups fairly cleanly, with only `JKT-22_DHF` sitting at the boundary. Dimension 1 looks like it separates the groups too, but that's mostly driven by `JKT-12_DF`, the sample with the largest library size in the dataset, sitting as an extreme outlier. Excluding it, dimension 1 shows slight overlap between groups, with `JKT-32_DHF` sitting inside the range otherwise occupied by `DF` samples. On dimension 3, most `DHF` samples sit clearly higher than the `DF` samples, with `JKT-31_DHF` and `JKT-32_DHF` as the two exceptions.
 
 ### Categorical variables
-There's separation by group on the first dimension. Before trusting that, we should check whether any other sample characteristic (sex, fever day, sequencing batch) could be driving the same separation — if a confounder lines up with group, we can't tell which one is responsible for the signal.
+There's separation by group on the first dimension. Before trusting that, we should check whether any other sample characteristic (sex, fever day, sequencing batch) could be driving the same separation; if a confounder lines up with group, we can't tell which one is responsible for the signal.
 ```{r, fig.height=10, fig.width=15, fig.align="center"}
 # set shapes for our group factor as additional information in the MDS plots
 pch <- as.factor(dge$samples$group)
@@ -176,7 +177,7 @@ All but one of these variables do not confound the biology;`Sex` overlaps heavil
 
 
 ### Continuous variables
-Categorical variables are easy to check by colouring an MDS plot, but continuous variables (like library size or fever day) are easier to assess by plotting them directly against the leading log-fold-change dimensions from the MDS. This answers our question about JKT-12 which is separated along dimension 1 by library size. It isn't necessary to adjust for library size in the linear model as this is accounted for in the limma-voom pipeline.
+Categorical variables are easy to check by colouring an MDS plot with a discrete palette, but continuous variables like library size or fever day need a continuous colour scale instead, which is easier to do directly in ggplot than with base R's plotMDS. So we extract the same leading log-fold-change dimensions MDS already calculates, and colour them by library size ourselves. This answers our question about JKT-12 which is separated along dimension 1 by library size. It isn't necessary to adjust for library size in the linear model as this is accounted for in the limma-voom pipeline.
 ```{r, fig.height=5, fig.width=6, fig.align="center"}
 # compute MDS coordinates and combine with sample metadata
 mds <- plotMDS(dge, plot = FALSE)
@@ -196,13 +197,13 @@ This plot shows us that the position of `JKT-12` can be explained by sequencing 
 
 As a rule, library size doesn't need to be added as a covariate in the design matrix, because `voom` already accounts for it in two ways: it converts counts to log2-CPM using each sample's own library size, which puts samples on a comparable scale regardless of depth, and it also estimates precision weights from the mean-variance trend, so samples and genes with noisier, lower-count data get proportionally less influence on the fitted model. So while library size clearly varies across samples, it's handled directly by the voom pipeline rather than something we need to model separately.
 
-## Optional: PCA
+## PCA
 PCA is a more general-purpose alternative to the MDS plot above: instead of distances based on top fold-changes between samples, it finds the directions of greatest variance across all genes directly. We re-use the same top-500-variable-gene matrix from the heatmap above.
 ```{r, fig.height=5, fig.width=6, fig.align="center"}
 pca <- prcomp(t(scaled))
 pca_df <- data.frame(PC1 = pca$x[, 1], PC2 = pca$x[, 2], dge$samples)
 
-# Your turn (optional): try changing `colour = group` below to Sex, FeverDay, Serotype,
+# Try changing `colour = group` below to Sex, FeverDay, Serotype,
 # or another metadata column (swap scale_colour_manual's palette to match, e.g. sex_pal)
 ggplot(pca_df, aes(x = PC1, y = PC2, colour = group)) +
   geom_point(size = 3) +
@@ -211,7 +212,7 @@ ggplot(pca_df, aes(x = PC1, y = PC2, colour = group)) +
        x = paste0("PC1 (", round(summary(pca)$importance[2,1]*100, 1), "%)"),
        y = paste0("PC2 (", round(summary(pca)$importance[2,2]*100, 1), "%)"))
 ```
-**Your turn (optional):** colour the PCA by `Sex`, `FeverDay`, or another metadata column instead of `Group`, reusing the palettes already defined above. Does any variable explain the spread on PC1/PC2 better than `Group` does?
+**Colour the PCA by `Sex`, `FeverDay`, or another metadata column instead of `Group`, reusing the palettes already defined above. Does any variable explain the spread on PC1/PC2 better than `Group` does?**
 
 ***
 
@@ -316,7 +317,7 @@ summary(dt)
 We have DE!
 
 # Investigating DE genes
-The decideTesets object indicates which genes are significantly upregulated (1), downregulated (-1), or not significant (0)
+The decideTests object indicates which genes are significantly upregulated (1), downregulated (-1), or not significant (0)
 ```{r}
 head(dt)
 ```
