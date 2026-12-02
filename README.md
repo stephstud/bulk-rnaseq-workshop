@@ -20,5 +20,9 @@ Materials for *Introduction to Bulk RNA-seq Analysis*, a practical workshop at M
 - [Practical 2](https://stephstud.github.io/bulk-rnaseq-workshop/2-practicals/Day1_afternoon_DE_analysis_student.html)
 - [Solutions](https://stephstud.github.io/bulk-rnaseq-workshop/2-practicals/Solutions/Day1_afternoon_DE_analysis_solutions.html)
 
+**Day 2 morning**
+- Lecture 3 (coming soon)
+- [Practical 3](https://stephstud.github.io/bulk-rnaseq-workshop/2-practicals/Day2_morning_pathway_enrichment_student.html)
+
 ## Contact
 Stephanie Studniberg — stephanie.studniberg@monash.edu

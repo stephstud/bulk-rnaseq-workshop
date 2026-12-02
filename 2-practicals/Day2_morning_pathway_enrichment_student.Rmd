@@ -36,7 +36,7 @@ library(org.Hs.eg.db)
 library(enrichplot)
 library(clusterProfiler)
 
-# source our helper functions. These were kindly given to me
+# source our helper functions. These were kindly provided
 # by Alex Garnham from the Walter and Eliza Hall Institute
 source("Code/GO_genes.R")
 source("Code/KEGG_genes.R")
@@ -70,7 +70,7 @@ options(digits = 4)
 options(timeout = 300)
 
 # load in data from yesterday
-load("../3-data/DE_results.RData")
+load("../3-data/DE_results_solution.RData")
 ```
 
 # Overrepresentation analysis (ORA) with limma

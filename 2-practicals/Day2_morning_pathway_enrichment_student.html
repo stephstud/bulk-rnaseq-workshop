@@ -2822,7 +2822,7 @@ options(digits = 4)
 options(timeout = 300)
 
 # load in data from yesterday
-load(&quot;../3-data/DE_results.RData&quot;)</code></pre>
+load(&quot;../3-data/DE_results_solution.RData&quot;)</code></pre>
 </div>
 <div id="overrepresentation-analysis-ora-with-limma" class="section level1">
 <h1>Overrepresentation analysis (ORA) with limma</h1>
@@ -2843,8 +2843,12 @@ column, which we don’t have in our annotation yet. Therefore, we will
 need to add these first:</p>
 <pre class="r"><code># Map Ensembl IDs to Entrez IDs via org.Hs.eg.db
 ens_stripped &lt;- sub(&quot;[.].*&quot;, &quot;&quot;, fit$genes$gene_id)
-fit$genes$EntrezID &lt;- mapIds(org.Hs.eg.db, keys = ens_stripped, keytype = &quot;ENSEMBL&quot;, column = &quot;ENTREZID&quot;)
-tt$EntrezID &lt;- fit$genes$EntrezID[match(tt$gene_id, fit$genes$gene_id)]</code></pre>
+
+# use mapIds() to map ens_stripped to Entrez IDs (keytype = &quot;ENSEMBL&quot;, column = &quot;ENTREZID&quot;). Add the result as fit$genes$EntrezID.
+
+
+# match fit$genes$EntrezID back into tt by gene_id, and add it as a new column, tt$EntrezID.
+</code></pre>
 <div id="go-enrichment" class="section level2">
 <h2>GO enrichment</h2>
 <p><code>topGO()</code> needs to rank and select the top terms before we
@@ -2867,7 +2871,8 @@ go &lt;-
 
 # write the topGO() call (ontology = &quot;BP&quot;, number = Inf)
 go &lt;-
-go &lt;- GO_genes(go, tt, species = &quot;Hs&quot;, gene_id = &quot;EntrezID&quot;)
+
+# look at the GO_genes() function (Code/GO_genes.R) to see what arguments it needs, then call it on go and tt. Call the result go.
 
 # Rename &quot;up&quot; and &quot;down&quot; columns to our clinical groups
 colnames(go)[colnames(go) == &quot;P.Up&quot;]   &lt;- &quot;P.DHF&quot;
@@ -2931,7 +2936,8 @@ kegg &lt;-
 
 # write the topKEGG() call (number = Inf)
 kegg &lt;-
-kegg &lt;- KEGG_gene(kegg, tt, species = &quot;Hs&quot;, gene_id = &quot;EntrezID&quot;)
+
+# look at the KEGG_gene() function (Code/KEGG_genes.R) to see what arguments it needs, then call it on kegg and tt. Call the result kegg.
 
 # Rename &quot;up&quot; and &quot;down&quot; columns to our clinical groups
 colnames(kegg)[colnames(kegg) == &quot;P.Up&quot;]   &lt;- &quot;P.DHF&quot;

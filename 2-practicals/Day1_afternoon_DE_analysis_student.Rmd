@@ -33,7 +33,7 @@ library(ggrepel)
 library(Glimma)
 
 # load in data from this morning
-load("../3-data/dge_filtered_normalised.RData")
+load("../3-data/dge_filtered_normalised_solution.RData")
 
 # set colours and theme for plots
 group_pal <- c("DF" = "#8E7CC3", "DHF" = "#F2777A")
@@ -507,7 +507,7 @@ Glimma turns the static MA and volcano plots into interactive HTML widgets built
 # Save your progress
 Save the fit object and results table so tomorrow's pathway enrichment session can pick up straight from here.
 ```{r, eval = FALSE}
-save(v, fit, tt, de, file = "../3-data/DE_results.RData")
+save(v, fit, tt, de, file = "../3-data/DE_results_solution.RData")
 ```
 
 ***

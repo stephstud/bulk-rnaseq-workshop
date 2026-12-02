@@ -101,20 +101,6 @@ A student who has met the objectives of the course will be able to:
 
 ---
 
-## Lecture materials
-
-- **Day 1 morning:** [Intro to RNA-seq](1-lectures/lecture1-intro.pdf)
-- **Day 1 afternoon:** [Data visualisation, variation and differential expression](1-lectures/lecture2-DE-analysis.pdf)
-- **Day 2 morning:** Pathway enrichment (coming soon)
-
-## Practical materials
-
-- **Day 1 morning:** [QC, filtering and normalisation](2-practicals/Day1_morning_QC_filtering_normalisation_student.html) ([solutions](2-practicals/Solutions/Day1_morning_QC_filtering_normalisation_solutions.html))
-- **Day 1 afternoon:** [Data visualisation, variation and differential expression](2-practicals/Day1_afternoon_DE_analysis_student.html) ([solutions](2-practicals/Solutions/Day1_afternoon_DE_analysis_solutions.html))
-- **Day 2 morning:** [Pathway enrichment](2-practicals/Day2_morning_pathway_enrichment_student.html) ([solutions](2-practicals/Solutions/Day2_morning_pathway_enrichment_solutions.html))
-
----
-
 ## Software setup
 
 Participants should bring a laptop and complete the software setup before the workshop.
