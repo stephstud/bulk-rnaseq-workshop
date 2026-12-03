@@ -86,7 +86,7 @@ A data frame summarising, per sample, how reads fell into each assignment catego
 *Familiarise yourself with the `counts` list using whatever functions you'd normally use to inspect an unfamiliar object.*
 ```{r, eval = FALSE}
 # Load in the counts list 
-load("../3-data/counts.RData")
+load("counts.RData")
 
 # Inspect counts and counts$counts
 

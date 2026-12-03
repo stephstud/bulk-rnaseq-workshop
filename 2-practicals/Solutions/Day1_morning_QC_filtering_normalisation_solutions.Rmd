@@ -84,9 +84,7 @@ A data frame summarising, per sample, how reads fell into each assignment catego
 load("../../3-data/counts.RData")
 
 # inspect the counts list
-class(counts$counts)
-summary(counts)
-dim(counts$counts)
+head(counts$stat)
 head(counts$counts)
 head(counts$annotation)
 ```
@@ -186,7 +184,7 @@ Load and inspect the annotation datafram built from the code above.
 load("../../3-data/annotation.RData")
 
 # inspect
-
+head(annotation)
 ```
 
 ***

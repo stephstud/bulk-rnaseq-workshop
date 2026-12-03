@@ -1,0 +1,519 @@
+---
+title: "Day 1 afternoon: data visualisation, variation and differential expression"
+subtitle: "Student worksheet"
+author: "Your name"
+date: "`r format(Sys.time(), '%d %B, %Y')`"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    df_print: paged
+  html_notebook: default
+  pdf_document: default
+  chunk_output_type: inline
+  code_folding: hide
+---
+
+# Instructions
+This notebook will knit into a html report as written. A few places have been left for you to complete: either a bolded question asking for a written interpretation of a plot, or a blank section of code implementing a specific decision. Some of today's code depends on a decision you make earlier in the document (for example, which covariate to adjust for). If you change your mind later, go back and update it there too, then re-knit from the top. A few steps also ask you to try more than one value for a parameter (a significance threshold, a covariate) and compare the result. Keep in mind however, that there isn't always a single "right" value, so use these to build intuition for how sensitive the analysis is to that choice. Some chunks are marked `eval = FALSE` so the worksheet knits cleanly before you've filled anything in. Once you complete one of those chunks, remove `eval = FALSE` (or set it to `TRUE`) so it runs on re-knit.
+
+For several steps in this analysis, you will need to carefully read the relevant function's help page (e.g. `?voom`) to find and use the right arguments. Don't assume the defaults are what you need. 
+
+# Analysis setup
+Load packages and set options to be used in this session. Also read in the DGEList containing our filtered and normalised counts from this morning.
+```{r setup, message=FALSE, warning=FALSE}
+library(ggplot2)
+library(patchwork)
+library(edgeR)
+library(limma)
+library(tidyr)
+library(pheatmap)
+library(ComplexHeatmap)
+library(ggrepel)
+library(Glimma)
+
+# load in data from this morning
+load("../3-data/dge_filtered_normalised_solution.RData")
+
+# set colours and theme for plots
+group_pal <- c("DF" = "#8E7CC3", "DHF" = "#F2777A")
+sex_pal <- c("F" = "#F4A6C6", "M" = "#8FBCE6")
+batch_pal <- c("b1" = "#66C2A5", "b2" = "#FC8D62", "b3" = "#8DA0CB", "b4" = "#E78AC3")
+year_pal <- c("2019" = "#66C2A5", "2021" = "#FC8D62")
+feverday_pal <- c("2" = "#E8DAEF", "3" = "#B19CD9", "4" = "purple4")
+serotype_pal <- c("DENV-1" = "#66C2A5", "DENV-2" = "#FC8D62", "DENV-3" = "#8DA0CB", "DENV-4" = "#E78AC3")
+serotype_col <- serotype_pal[dge$samples$Serotype]
+serotype_col[is.na(serotype_col)] <- "grey70"
+
+theme_cute <- theme_minimal(base_size = 13) +
+  theme(
+    panel.grid.minor = element_blank(),
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    plot.title = element_text(face = "bold", hjust = 0.5),
+    legend.title = element_blank(),
+    strip.text = element_text(face = "bold")
+  )
+theme_set(theme_cute)
+
+# set knitr and global options
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  message = FALSE,
+  warning = FALSE,
+  fig.width = 7,
+  fig.height = 4)
+
+options(scipen = 999)
+options(digits = 4)
+```
+
+***
+
+# Data vis: identifying sources of variation
+Now that we have filtered our counts and calculated the TMM normalisation factors, we can look at the overall transcriptional profile of each sample to check that the data behaves as expected and to catch anything that we may need to adjust for in the design.
+
+## Heatmap of top 500 most variable genes
+Firstly, we can look at a heatmap of the top 500 most variable genes. This lets us check whether samples cluster together in a way that matches our expectations, by group, by sex, or by any other known factor, using the genes with the greatest degree of variance and are therefore most informative. If samples don't cluster as expected, that's a flag to look more closely before moving on to differential expression.
+```{r, fig.height=4.5, fig.width=6, fig.align="center", eval = FALSE}
+# we want to look at expression of only the top n_top_var_genes most highly variable genes
+# Once you've been through this section once, try changing this to e.g. 100 or 2000
+# and re-knit, to see how much the clustering pattern depends on this choice
+n_top_var_genes <- 
+
+# calculate log2-CPM (using the TMM-adjusted effective library size) on the filtered dge, so we have an actual expression matrix to rank genes by variance. Call it logcpm.
+
+
+# rank genes by variance across samples (Hint: matrixStats::rowVars) and keep the top n_top_var_genes, with gene symbols as rownames. Call the resulting expression matrix expr.
+
+
+
+# scale (row z-score), matching the convention used elsewhere in this project
+scaled <- pheatmap:::scale_rows(expr)
+
+# set column annotations
+annotate_col <- data.frame(
+  Group    = dge$samples$group,
+  FeverDay = dge$samples$FeverDay,
+  Sex      = dge$samples$Sex
+)
+rownames(annotate_col) <- colnames(expr)
+
+col_annot <- HeatmapAnnotation(
+  df = annotate_col,
+  col = list(
+    Group    = group_pal,
+    Sex      = sex_pal,
+    FeverDay = circlize::colorRamp2(c(2, 3, 4), c("#E8DAEF", "#B19CD9", "purple4"))
+  ),
+  annotation_legend_param = list(
+    FeverDay = list(at = c(2, 3, 4))
+  )
+)
+
+# plot
+ht <- Heatmap(scaled,
+        name = "z-score",
+        top_annotation = col_annot,
+        show_row_names = FALSE,
+        column_names_gp = gpar(fontsize = 8),
+        col = colorRampPalette(rev(RColorBrewer::brewer.pal(n = 11, name = "RdBu")))(100))
+draw(ht)
+```
+
+**Do the samples cluster cleanly into two groups by `Group`? Does `Sex` or `FeverDay` show any relationship to the clustering pattern you see?**
+
+> _(write your answer here)_
+
+
+## MDS plots
+A multi-dimensional scaling (MDS) plot is the RNA-seq equivalent of PCA; each point represents a sample, and samples that are more similar in overall expression sit closer together. We create the MDS plots using the `plotMDS` function in limma. This function log2-CPM transforms the counts internally, using the TMM-adjusted effective library sizes, then calculates a distance between every pair of samples based on the largest log-fold-changes among the top 500 most variable genes by default, and runs classical multidimensional scaling on those distances to produce the coordinates we're plotting. It's conceptually similar to PCA, but built around fold-change distances between samples rather than raw expression values.
+
+### By group
+We look at `Group` first since we want to know if `DF` and `DHF` separate out on any dimension, before checking for confounders. Dimensions 1 and 2 capture the two largest sources of variation in the data, but that's not guaranteed to be where `Group` separates: if something else (fever day, a technical factor, or sometimes variation that we can't attribute to any of our metadata variables) dominates dimensions 1 and 2, the group signal can still show up further down, on dimensions 2 and 3, or 3 and 4. We also want to check that any samples flagged this morning are behaving as expected.
+```{r, fig.height=6, fig.width=12, fig.align="center", eval = FALSE}
+# plot dimensions 1,2 and 2,3 side by side (Hint: par(mfrow = c(1,2)), plotMDS(), dim.plot). For each: label points with sample IDs (labels = colnames(dge)) and colour by Group using group_pal (set in the setup chunk).
+
+
+```
+
+**On dimensions 1, 2 and 3, how well does `Group` separate? Is any one sample an obvious outlier on any dimension, and if so, does that match anything from this morning?**
+
+> _(write your answer here)_
+
+### Categorical variables
+There's separation by group on the first dimension. Before trusting that, we should check whether any other sample characteristic (sex, fever day, sequencing batch) could be driving the same separation; if a confounder lines up with group, we can't tell which one is responsible for the signal.
+```{r, fig.height=10, fig.width=15, fig.align="center", eval = FALSE}
+# set shapes for our group factor as additional information in the MDS plots
+pch <- as.factor(dge$samples$group)
+levels(pch) <- c(19, 17)
+
+# plot
+par(mfrow = c(2, 3))
+
+plotMDS(dge, col = group_pal[as.character(dge$samples$group)], pch = 19, cex = 2, main = "Group", cex.main = 2)
+legend("bottomleft", legend = names(group_pal), pch = 19, col = group_pal, cex = 1.5)
+
+# Now do the same for Sex, Serotype, RNA isolation batch, Library prep year and Fever day, using the palettes already set up in the setup chunk: sex_pal, serotype_col, batch_pal, year_pal and feverday_pal respectively. Follow the same plotMDS()/legend() pattern as the Group panel above, using pch = as.numeric(as.character(pch)) so point shape still encodes Group on every panel.
+
+
+
+
+```
+
+**Look through `Sex`, `Serotype`, `RNA isolation batch`, `Library prep year` and `Fever day`. Which of these, if any, looks like it could be confounding the group comparison? Keep a note of your answer, you'll need it for the next two sections.**
+
+> _(write your answer here)_
+
+
+### Continuous variables
+Categorical variables are easy to check by colouring an MDS plot with a discrete palette, but a continuous variable like library size needs a continuous colour scale instead, which is easier to do directly in ggplot than with base R's plotMDS. So we extract the same leading log-fold-change dimensions MDS already calculates, and colour them by library size ourselves.
+```{r, fig.height=5, fig.width=6, fig.align="center", eval = FALSE}
+# save the output of plotMDS(dge, plot = FALSE) to a variable, then extract the leading logFC coordinates (x and y) into a dataframe combined with the sample metadata. Columns LeadinglogFCdim1, LeadinglogFCdim2, plus dge$samples. Call it mds_df.
+
+
+
+# colour MDS coordinates by library size
+ggplot(mds_df, aes(x = LeadinglogFCdim1, y = LeadinglogFCdim2, color = lib.size)) +
+  geom_point(size = 3) +
+  scale_colour_continuous(labels = scales::scientific) +
+  labs(title = "Library size")
+```
+
+**Does the sample you flagged earlier as an outlier line up with library size here? Is there any broader relationship between library size and where samples sit on the MDS plot, or between library size and `Group`?**
+
+> _(write your answer here)_
+
+As a rule, library size doesn't need to be added as a covariate in the design matrix, because `voom` already accounts for it in two ways: it converts counts to log2-CPM using each sample's own library size, which puts samples on a comparable scale regardless of depth, and it also estimates precision weights from the mean-variance trend, so samples and genes with noisier, lower-count data get proportionally less influence on the fitted model. So while library size clearly varies across samples, it's handled directly by the voom pipeline rather than something we need to model separately.
+
+## PCA
+PCA is a more general-purpose alternative to the MDS plot above: instead of distances based on top fold-changes between samples, it finds the directions of greatest variance across all genes directly. We re-use the same top-500-variable-gene matrix from the heatmap above.
+```{r, fig.height=5, fig.width=6, fig.align="center", eval = FALSE}
+# run PCA on the scaled matrix (Hint: prcomp(), transpose scaled first so samples are rows). Call it pca.
+
+
+# combine the first two principal components with the sample metadata: columns PC1, PC2, plus dge$samples. Call it pca_df.
+
+
+# Try changing `colour = group` below to Sex, FeverDay, Serotype,
+# or another metadata column (swap scale_colour_manual's palette to match, e.g. sex_pal)
+ggplot(pca_df, aes(x = PC1, y = PC2, colour = group)) +
+  geom_point(size = 3) +
+  scale_colour_manual(values = group_pal) +
+  labs(title = "PCA - coloured by Group",
+       x = paste0("PC1 (", round(summary(pca)$importance[2,1]*100, 1), "%)"),
+       y = paste0("PC2 (", round(summary(pca)$importance[2,2]*100, 1), "%)"))
+```
+**Colour the PCA by `Sex`, `FeverDay`, or another metadata column instead of `Group`, reusing the palettes already defined above. Does any variable explain the spread on PC1/PC2 better than `Group` does?**
+
+***
+
+# Adjusting for variation
+Now we check whether the covariate you identified above is worth adjusting for in the model. The `removeBatchEffect` function helps with this: it fits a linear model to the logCPM data that includes both your chosen covariate and `group`, then subtracts out the fitted covariate component, returning a matrix with just that effect removed. *Note this adjusted matrix is only for visualisation (MDS, heatmaps)!*; it is not used for the actual differential expression testing, which is handled by adding the covariate as a term in the design matrix below.
+
+**This is worth trying for more than one candidate covariate, not just your top pick. Swap `batch` below for each variable you're unsure about, one at a time, re-running the chunk and comparing the resulting MDS plot to the "By group" one further up each time, before settling on what to carry into the design matrix.**
+```{r, fig.height=6, fig.width=12, fig.align="center", eval = FALSE}
+# Set batch to the covariate you want to test, and use removeBatchEffect() to adjust logcpm for it (keeping group in the design). Call the result lcpmbc.
+
+
+# plot
+par(mfrow=c(1,2))
+plotMDS(lcpmbc,
+        col = group_pal[as.character(dge$samples$group)],
+        cex = 1,
+        labels = colnames(dge),
+        main = "Group (adjusted) - dimensions 1,2")
+plotMDS(lcpmbc,
+        dim.plot = c(2,3),
+        col = group_pal[as.character(dge$samples$group)],
+        cex = 1,
+        labels = colnames(dge),
+        main = "Group (adjusted) - dimensions 2,3")
+```
+
+**Which covariate(s), if any, improved the separation between `DF` and `DHF` compared to the unadjusted plot? Which one(s) will you carry forward into the design matrix below?**
+
+> _(write your answer here)_
+
+***
+
+# Create design matrix
+Now create the design matrix for the `DHF - DF` comparison, including whichever covariate(s) you decided above are worth adjusting for. Make sure to drop the intercept, represented by `~0`, so that instead of one baseline level plus contrasts, you get one column per group directly (`DF`, `DHF`), each representing that group's mean, which makes it possible to define the `DHF - DF` contrast directly later on. If a covariate is categorical, wrap it in `as.factor()` so each level is fit as its own separate effect, rather than assuming a linear trend across its levels.
+
+**Build the group-only version below first and look at the BCV and DE results it gives you further down. Then come back, add your chosen covariate(s), and re-run everything from here down to compare. Does adding a covariate change the common dispersion or the number of DE genes, and in the direction you'd expect?**
+```{r, eval = FALSE}
+# Start from the group-only model below, then add your chosen covariate(s)
+# (wrapped in as.factor() if categorical). Call it design.
+
+
+# look at the design matrix
+
+```
+
+Now clean up the column names and add row names, so it's easier to check that the design matrix you've built is correct. Update the vector of column names below to match however many columns your own design matrix ends up with.
+```{r, eval = FALSE}
+# clean up the column names and add row names for design
+
+
+# look at the design matrix again
+
+```
+
+***
+
+# Biological coefficient of variation (BCV)
+Before performing DE analysis, we estimate the BCV for each gene using the `estimateDisp` function in edgeR. This measures the biological variability we expect between replicate samples beyond technical noise and helps us to confirm that the design we've chosen results in low residual variability, meaning we will be likely to detect DE downstream.
+
+We set `robust = TRUE` so that genes with unusually high variability can't reduce our power to detect genuine differential expression. The common dispersion is a single BCV value pooled across all genes, giving an overall sense of biological variability in the data.
+```{r, eval = FALSE}
+# use the estimateDisp() function (with robust = TRUE) on dge using your design. Call the result disp.
+
+
+# look at the square root of the common dispersion (BCV)
+
+```
+
+**Is this BCV value high, low, or about what you'd expect for this kind of data? What would a high BCV mean for your power to detect DE genes?**
+
+> _(write your answer here)_
+
+***
+
+# Differential expression analysis
+## Standard limma-voom
+Here we use the default `voom` function, which converts counts to log2-CPM and estimates the mean-variance relationship between genes, using that trend to compute observation-level precision weights for the linear model. The plot shows this trend directly: each point is a gene, the x-axis is its average expression, and the y-axis is its variability, with the red line showing the trend voom fits and uses to assign weights.
+
+*The mean-variance relationship?*
+RNA-seq counts aren't equally noisy across all expression levels: lowly-expressed genes are much more variable relative to their size than highly-expressed ones, since a gene with only a handful of reads is far more affected by random sampling noise than one with thousands. That relationship (variability decreasing as expression increases) is the mean-variance trend. Standard linear modelling assumes roughly constant variance across observations, which RNA-seq counts clearly violate, so `voom` estimates this trend directly from the data and converts it into a precision weight for every individual observation: noisier, typically lower-expressed values get down-weighted, and more reliable, typically higher-expressed values get up-weighted, before the usual linear model machinery is applied.
+```{r, fig.height=6, fig.width=6, fig.align="center", eval = FALSE}
+# use the voom() function (with plot = TRUE) to convert dge to log2-CPM and estimate the mean-variance trend. Call the result v.
+
+```
+
+**Does the mean-variance trend look reasonable (smoothly decreasing, levelling off at higher expression)? How wide is the scatter around the trend line, and what might that tell you about whether some samples are noisier than others overall?**
+
+> _(write your answer here)_
+
+Finally, we can fit the linear model, set up the DHF vs DF contrast, and test for differential expression. The `eBayes` function takes the per-gene linear model fit from `lmFit` and borrows information across all genes to stabilise the variance estimates: each gene's standard error gets shrunk towards a common value estimated from the whole dataset. We set `robust = TRUE` for similar reasons as outlined above. The `decideTests` function then takes the p-values and log-fold-changes calculated by eBayes and classifies every gene as up, down, or not significant for a given contrast, after adjusting for multiple testing across all the genes tested (here, Benjamini-Hochberg FDR correction, the default). It's the step that turns "a p-value per gene" into an actual up/down/not-significant call at a chosen significance threshold.
+
+**`sig_threshold` below sets that significance cutoff. Leave it at the conventional 0.05 for now, but once you've been through the rest of this section, come back and try a couple of other values (e.g. 0.01, 0.1) and re-knit, to see how much the number of DE genes called depends on this choice.**
+```{r, eval = FALSE}
+# choose your own significance threshold used by decideTests() for calling a gene DE, below. Call it sig_threshold.
+
+
+# set the DHF vs DF contrast (Hint: makeContrasts(), using the column names of your design matrix). Call it contrasts.
+
+
+# fit the linear model with lmFit(), then apply eBayes() (robust = TRUE) to the result of contrasts.fit(). Call the final result fit.
+
+
+# run decideTests() using your chosen sig_threshold as p.value, and look at the results (hint: its summary of dt)
+
+
+```
+
+## limma-voom with quality weights
+We now look at `voomWithQualityWeights`, which builds on the standard `voom` step by combining its gene-level precision weights with an additional sample-specific quality weight for each whole sample. Plain `voom` only weights each observation by expression level, so if one entire sample is noisier or more variable than the rest, it still gets treated the same as every other sample in the model. `voomWithQualityWeights` estimates how much each sample deviates from the overall fit and downweights it accordingly. With only 11 samples, one disproportionately noisy sample can otherwise swamp the signal from the rest, which is consistent with the plain `voom` model above finding no DE genes at all.
+```{r, fig.height=6, fig.width=12, fig.align="center", eval = FALSE}
+# Replace voom() with the quality-weighted version described above: voomWithQualityWeights()
+
+
+```
+
+**Which sample receives the lowest quality weight? Does that match anything flagged about it earlier (this morning or above)? How does the spread around the mean-variance trend compare to the plain `voom` plot above?**
+
+> _(write your answer here)_
+
+Now repeat: fit the linear model and test for differential expression.
+```{r, eval = FALSE}
+# re-run lmFit(), eBayes() (robust = TRUE) with contrasts.fit(), and decideTests() using the new quality-weighted v. Call the results fit and dt again.
+
+
+
+# look at the results
+
+```
+
+**Did switching to `voomWithQualityWeights` change the number of DE genes? If so, does that match what you'd expect given your answer above? This is also a good point to go back and try a different `sig_threshold` if you haven't already, and see how the count here changes.**
+
+> _(write your answer here)_
+
+# Investigating DE genes
+The decideTests object indicates which genes are significantly upregulated (1), downregulated (-1), or not significant (0)
+```{r, eval = FALSE}
+# look at the first few rows of dt
+
+```
+
+We can look at important information in the top table, such as each gene's log2 fold-change, average expression level, moderated t-statistic, raw and FDR-adjusted p-values, and log-odds of differential expression, sorted from strongest to weakest evidence of DE.
+```{r, eval = FALSE}
+# use topTable() to extract the full results table for the DHFvsDF coefficient (number = Inf to return all genes). Call it tt.
+
+
+# look at the top 50 genes
+
+```
+
+We can split the top genes into up...
+```{r, eval = FALSE}
+# subset tt to upregulated genes (logFC > 0) and look at the top 50
+
+```
+
+...and downregulated to make interpretation easier
+```{r, eval = FALSE}
+# subset tt to downregulated genes (logFC < 0) and look at the top 50
+
+```
+
+# Data visualisation
+## Heatmap of voom-transformed expression for DE genes
+The code chunks below are set to eval = FALSE. Delete this parameter when you get to the chunk so your output can knit.
+```{r, fig.height=4.5, fig.width=7, fig.align="center", eval = FALSE}
+# first, subset tt to just the genes called DE (not 0) in dt, using dt's rownames to match against tt$Symbol. Call it de.
+
+
+# second, use de$Symbol to subset the voom expression matrix (v$E) to just those DE genes. Call it expr.
+
+
+annotate_col <- data.frame(Group = dge$samples$group)
+rownames(annotate_col) <- colnames(expr)
+
+col_annot <- HeatmapAnnotation(df = annotate_col, col = list(Group = group_pal))
+
+# row z-score, matching the convention used this morning
+scaled <- pheatmap:::scale_rows(expr)
+
+ht <- Heatmap(scaled,
+        name = "z-score",
+        top_annotation = col_annot,
+        show_row_names = FALSE,
+        column_names_gp = gpar(fontsize = 8),
+        column_title = "Expression of DEGs between DHF vs DF",
+        col = colorRampPalette(rev(RColorBrewer::brewer.pal(n = 11, name = "RdBu")))(100))
+draw(ht)
+```
+
+**Do the DE genes cleanly separate `DF` from `DHF` samples in this heatmap? Is that what you'd expect, given how many genes were called significant above?**
+
+> _(write your answer here)_
+
+## Volcano plots
+### 20 most significant up and downregulated DE genes
+```{r, fig.height=7, fig.width=10, fig.align="center", eval = FALSE}
+# label the top 20 most significant DE genes (tt is already sorted by significance, so this is just the first 20 rows). Call it top20.
+
+
+# classify every gene as "DHF", "DF" or "Not significant" using a nested ifelse() on tt$adj.P.Val (>= 0.05 is not significant) and the sign of tt$logFC. Store it as a new column, tt$sig.
+
+
+sig_pal <- c("DHF" = group_pal[["DHF"]], "DF" = group_pal[["DF"]], "Not significant" = "grey70")
+
+ggplot(tt, aes(x = logFC, y = -log10(P.Value), colour = sig)) +
+  geom_point(alpha = 0.6, size = 1) +
+  geom_label_repel(data = top20, aes(label = Symbol, fill = sig, alpha = 0.5),
+             colour = "black", size = 3,
+             label.padding = unit(0.1, "lines"),
+             max.overlaps = Inf, show.legend = FALSE) +
+  scale_colour_manual(values = sig_pal) +
+  scale_fill_manual(values = sig_pal) +
+  theme_minimal() +
+  labs(title = "DHF vs DF", x = "log2 fold change", y = "-log10(p-value)") +
+    guides(colour = guide_legend(override.aes = list(size = 3)))
+```
+
+### Top 20 genes with the strongest fold-change
+```{r, fig.height=7, fig.width=10, fig.align="center", eval = FALSE}
+# subset tt to only significant genes (tt$sig != "Not significant"). Call it sig_only.
+
+
+# take the 20 most upregulated and 20 most downregulated genes in sig_only by log2 fold-change, and combine them. Call it top20.
+
+
+ggplot(tt, aes(x = logFC, y = -log10(P.Value), colour = sig)) +
+  geom_point(alpha = 0.6, size = 1) +
+  geom_label_repel(data = top20, aes(label = Symbol, fill = sig, alpha = 0.5),
+             colour = "black", size = 2.5,
+             label.padding = unit(0.1, "lines"),
+             max.overlaps = Inf, show.legend = FALSE) +
+  scale_colour_manual(values = sig_pal) +
+  scale_fill_manual(values = sig_pal) +
+  theme_minimal() +
+  labs(title = "DHF vs DF", x = "log2 fold change", y = "-log10(p-value)") +
+  guides(colour = guide_legend(override.aes = list(size = 4))) +
+  scale_y_continuous(expand = expansion(mult = c(0.03, 0.1)))
+```
+
+### Top 20 genes with the strongest fold-change above a chosen significance threshold
+**Look at the spread of `adj.P.Val` in `tt` and pick an FDR threshold stricter than 0.05, then use it below to subset to your more strongly significant genes before taking the top 20 up and down by fold-change. Try at least two different thresholds and compare which genes get labelled. A stricter cutoff won't always just shrink the same list, it can bring in genes with a more extreme fold-change that didn't make the cut at a looser threshold.**
+```{r, fig.height=7, fig.width=10, fig.align="center", eval = FALSE}
+# choose your own FDR threshold (stricter than 0.05) and subset tt to genes below it. Call the threshold fdr_cutoff and the subset sig_only.
+
+
+# take the 20 most upregulated and 20 most downregulated genes in sig_only by log2 fold-change, and combine them. Call it top20.
+
+
+
+ggplot(tt, aes(x = logFC, y = -log10(P.Value), colour = sig)) +
+  geom_point(alpha = 0.6, size = 1) +
+  geom_label_repel(data = top20, aes(label = Symbol, fill = sig, alpha = 0.5),
+             colour = "black", size = 3,
+             label.padding = unit(0.1, "lines"),
+             max.overlaps = Inf, show.legend = FALSE) +
+  scale_colour_manual(values = sig_pal) +
+  scale_fill_manual(values = sig_pal) +
+  theme_minimal() +
+  labs(title = "DHF vs DF", x = "log2 fold change", y = "-log10(p-value)") +
+  guides(colour = guide_legend(override.aes = list(size = 4))) +
+  scale_y_continuous(expand = expansion(mult = c(0.03, 0.1)))
+```
+
+## MA plots
+Unlike the volcano plot, which tells you which genes are significant and by how much fold-change, the MA plot adds an extra layer of information: it plots fold-change against average expression level, so you can also see how reliable that fold-change estimate is. All significant genes are still highlighted. Genes with low average expression tend to be more variable and less reliable, since their fold-change estimate is based on only a handful of reads, whereas genes with high average expression are more stable, giving you more confidence in the fold-change estimate.
+
+**Try different values for the average expression and fold-change cutoffs below and see how the set of highlighted genes changes.**
+```{r, fig.height=4.5, fig.width=6, eval = FALSE}
+# choose your own average expression and fold-change cutoffs (call them avg_expr_cutoff and logfc_cutoff)
+
+
+# subset tt to significant genes above both cutoffs. Call it highlight.
+
+
+ggplot(tt, aes(x = AveExpr, y = logFC, colour = sig)) +
+  geom_point(alpha = 0.6, size = 1) +
+  geom_hline(yintercept = 0, linetype = "dashed", colour = "grey40") +
+  geom_label_repel(data = highlight, aes(label = Symbol, fill = sig), alpha = 0.5,
+             colour = "black", size = 3,
+             label.padding = unit(0.1, "lines"),
+             max.overlaps = Inf, show.legend = FALSE) +
+  scale_colour_manual(values = sig_pal) +
+  scale_fill_manual(values = sig_pal) +
+  theme_minimal() +
+  labs(title = "DHF vs DF", x = "average log2 expression", y = "log2 fold change") +
+  guides(colour = guide_legend(override.aes = list(size = 3)))
+```
+
+## Glimma
+Glimma turns the static MA and volcano plots into interactive HTML widgets built directly from the `fit` object: hovering or clicking a point shows that gene's details, and there's a built-in search box so you can type a gene symbol and jump straight to it. `glimmaMA()` plots average expression against log-fold-change (the same information as a standard MA plot), while `glimmaVolcano()` plots log-fold-change against significance, matching the volcano plots above. Both colour points by up/down/not-significant status, and both open an interactive panel showing expression across individual samples for whichever gene you select.
+
+**Search for some interesting genes (or one of the top genes labelled above) and look at their expression across individual samples.**
+```{r, eval = FALSE}
+# run glimmaMA() and glimmaVolcano() on fit, passing dge and coef = "DHFvsDF"
+
+
+```
+
+***
+
+# Save your progress
+Save the fit object and results table so tomorrow's pathway enrichment session can pick up straight from here.
+```{r, eval = FALSE}
+save(v, fit, tt, de, file = "../3-data/DE_results_solution.RData")
+```
+
+***
+
+# Session information
+```{r}
+sessionInfo()
+```
+
